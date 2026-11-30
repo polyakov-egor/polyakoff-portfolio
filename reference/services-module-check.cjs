@@ -31,6 +31,7 @@ class Node {
   releasePointerCapture(){this.capture=null;}
 }
 const root=new Node(),deck=new Node(),doc=new Node(),view=new Node();
+deck.offsetWidth=480;
 root.append(deck);doc.defaultView=view;doc.hidden=false;doc.fonts={ready:Promise.resolve()};doc.focusCalls=[];doc.autoScrolls=0;
 doc.createElement=()=>create();doc.activeElement=doc;
 const create=()=>{const node=new Node();node.ownerDocument=doc;return node;};
@@ -38,8 +39,11 @@ root.ownerDocument=deck.ownerDocument=doc;
 function slot(parent,selector){const node=create();node.matches.add(selector);parent.append(node);parent.queries.set(selector,[node]);return node;}
 root.queries.set('[data-services-deck]',[deck]);
 for(const selector of['[data-services-counter]','[data-services-status]'])slot(root,selector);
-const cards=['web','app','motion'].map((id,index)=>{
-  const card=create();card.matches.add('[data-service-id]');card.dataset={serviceId:id,title:id,position:index===0?'active':index===1?'next':'previous'};deck.append(card);
+const serviceIds=['web','app','motion','web-repeat'];
+const positions=['active','next','rear','previous'];
+const cards=serviceIds.map((id,index)=>{
+  const card=create();card.matches.add('[data-service-id]');card.dataset={serviceId:id,title:id,position:positions[index]};deck.append(card);
+  if(id==='web-repeat')card.dataset.servicesKind='web';
   for(const selector of['[data-services-hover]','.services-card__rotator','[data-services-side]','[data-services-front]','[data-services-back]','.services-card__image','.services-card__caption','.services-card__shadow','[data-services-select]','[data-services-flip]','[data-services-close]'])slot(card,selector);
   card.querySelector('[data-services-side]').append(create());
   for(const [control,face]of[['[data-services-flip]','[data-services-front]'],['[data-services-close]','[data-services-back]']]){
@@ -49,7 +53,11 @@ const cards=['web','app','motion'].map((id,index)=>{
   description.matches.add('[data-services-back] .services-card__description');
   return card;
 });
-root.queries.set('[data-service-id]',cards);root.queries.set('[data-services-word]',[]);
+root.queries.set('[data-service-id]',cards);
+const words=serviceIds.slice(0,3).map(id=>{
+  const word=create();word.dataset.servicesWord=id;root.append(word);return word;
+});
+root.queries.set('[data-services-word]',words);
 root.queries.set('[data-services-surface]',cards.flatMap(card=>['[data-services-side]','[data-services-front]','[data-services-back]'].map(selector=>card.querySelector(selector))));
 doc.querySelectorAll=selector=>selector==='[data-services]'?[root]:[];
 let time=0;const raf=new Map(),timers=new Map(),observers=[],resizeObservers=[];
@@ -63,14 +71,16 @@ view.matchMedia=query=>query.includes('prefers-reduced-motion')?reduced:fine;
 view.getSelection=()=>({isCollapsed:true});
 let squircleCalls=0;
 view.HeroSquircle={path(){squircleCalls++;return'M0,0';}};
-const variables={'--services-side-width':131,'--services-side-height':300,'--services-side-offset':174.5,'--services-side-top':60,'--services-radius':48};
 const scope={window:view,document:doc,Element:Node,AbortController,performance:{now:()=>time},
-  getComputedStyle:()=>({getPropertyValue:name=>String(variables[name]||0)}),
   CustomEvent:class {constructor(type,options={}){Object.assign(this,{type},options);}},
   ResizeObserver:class {constructor(fn){resizeObservers.push(fn);}observe(){}disconnect(){}},
   IntersectionObserver:class {constructor(fn){this.fn=fn;observers.push(this);}observe(){}disconnect(){}}};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../services.js'),'utf8'),scope);
 const api=view.ServicesScreens.get(root);assert(api);assert.strictEqual(view.ServicesScreens.mount(root),api,'Mount remains idempotent');
+const counter=root.querySelector('[data-services-counter]');
+assert.equal(counter.textContent,'1 - 4','The first of four services is counted');
+assert.deepEqual(cards.map(card=>card.dataset.position),positions,'The opposite card has its own position');
+assert.equal(cards[2].querySelector('[data-services-select]').disabled,true,'The fully rear card is not a hidden tab stop');
 assert.equal(squircleCalls,0,'Square card surfaces never acquire a runtime squircle clip');
 assert.equal(raf.size,0,'Mounting far below the hero does not start a background clock');
 api.setVisible(false);observers[0].fn([{isIntersecting:true}]);
@@ -96,15 +106,19 @@ const firstStep=phase()-initialPhase;
 advance(30);
 const secondStep=phase()-initialPhase-firstStep;
 assert(firstStep>0 && Math.abs(firstStep-secondStep)<.0002,'Autoplay uses steady speed between cards');
-until(()=>phase()>1.68&&phase()<1.74,'Autoplay crosses a card center and keeps moving');
+for(const id of serviceIds.slice(1))until(()=>api.activeId===id,`Autoplay reaches ${id} in sequence`);
+until(()=>phase()>2.68&&phase()<2.74,'Autoplay crosses a card center and keeps moving');
 hover('pointerenter');settle();
-assert.equal(phase(),2,'Hover between cards aligns the closest card');
-assert.equal(api.activeId,'motion');
+assert.equal(phase(),3,'Hover between cards aligns the closest card');
+assert.equal(api.activeId,'web-repeat');
+assert.equal(counter.textContent,'4 - 4','The duplicate has its own counter position');
+assert.deepEqual(words.map(word=>word.dataset.active),['true','false','false'],'The duplicate highlights the shared web label');
 advance(150);
-assert.equal(phase(),2,'Hover and dwell keep the aligned card still');
+assert.equal(phase(),3,'Hover and dwell keep the aligned card still');
 assert.equal(timers.size,0,'Paused cards have no autoplay timer');
 hover('pointerleave');
-until(()=>root.dataset.servicesMotion==='autoplay'&&phase()>2,'Leaving the deck resumes rotation');
+until(()=>root.dataset.servicesMotion==='autoplay'&&phase()>3,'Leaving the deck resumes rotation');
+until(()=>api.activeId==='web'&&phase()>3.5,'Autoplay wraps from the fourth card to the first');
 api.setVisible(false);
 const hiddenPhase=phase();
 advance(150);
@@ -179,6 +193,10 @@ for(const pointerType of['mouse','touch']){
   assert.equal(api.activeId,'app',`${pointerType}: an exact halfway drag advances to the next card`);
   swipe({pointerType,dx:135});settle();
   assert.equal(api.activeId,'web',`${pointerType}: the opposite halfway tie also commits`);
+  swipe({pointerType,dx:135});settle();
+  assert.equal(api.activeId,'web-repeat',`${pointerType}: swiping backward from the first wraps to the fourth`);
+  swipe({pointerType,dx:-135});settle();
+  assert.equal(api.activeId,'web',`${pointerType}: swiping forward from the fourth wraps to the first`);
   swipe({pointerType,dx:-28,duration:35});
   assert.equal(api.activeId,'app',`${pointerType}: a short fast flick completes the next step`);
   assert(event('click',{target:appOpen,detail:1}).defaultPrevented,'The immediate compatibility click after a flick is suppressed');
@@ -223,6 +241,12 @@ assert.equal(cards[1].querySelector('[data-services-front]').inert,true);
 assert.equal(cards[1].querySelector('[data-services-back]').inert,false);
 assert(event('keydown',{key:'Home',target:deck}).defaultPrevented,'Focused Home belongs only to the carousel');
 settle();assert.equal(api.activeId,'web');
+assert(event('keydown',{key:'End',target:deck}).defaultPrevented,'Focused End belongs only to the carousel');
+settle();assert.equal(api.activeId,'web-repeat');assert.equal(counter.textContent,'4 - 4');
+assert(event('keydown',{key:'ArrowRight',target:deck}).defaultPrevented);
+settle();assert.equal(api.activeId,'web','Right from the last card wraps forward');
+assert(event('keydown',{key:'ArrowLeft',target:deck}).defaultPrevented);
+settle();assert.equal(api.activeId,'web-repeat','Left from the first card wraps backward');
 api.select('motion');assert(raf.size);api.setVisible(false);assert.equal(raf.size,0,'Leaving Services suspends an in-flight spring immediately');
 api.setVisible(true);hover('pointerenter');settle();assert.equal(api.activeId,'motion');
 assert.equal(doc.autoScrolls,0,'Every explicit focus transfer opts out of page scrolling');
@@ -230,4 +254,4 @@ assert(doc.focusCalls.every(call=>call.options?.preventScroll),'All pointer and 
 assert.equal(view.listeners.get('wheel'),undefined,'The module adds no global wheel interception');
 assert.equal(deck.listeners.get('wheel'),undefined,'The module adds no deck wheel interception');
 api.destroy();assert.equal(raf.size+timers.size,0);assert.equal(view.ServicesScreens.get(root),undefined);
-console.log('Services module checks passed: steady autoplay, hover alignment, reduced and hidden motion, square surfaces, mouse/touch halfway snap and fast flicks, release samples/cancellation, phone resize, stable focus, native vertical/text/link gestures and inert sides.');
+console.log('Services module checks passed: four-card count and wrap, steady autoplay, hover alignment, reduced and hidden motion, square surfaces, mouse/touch halfway snap and fast flicks, release samples/cancellation, phone resize, stable focus, native vertical/text/link gestures and inert sides.');

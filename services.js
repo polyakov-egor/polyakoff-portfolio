@@ -4,11 +4,10 @@
 "use strict";
 /* services-orbit.js */
 /**
- * Pure geometry for the three-plane services carousel.
+ * Card centers orbit one vertical cylinder and each card is tangent to it.
  * Coordinates are relative to the deck center. CSS perspective must use the
- * same distance and a center/center origin; every card keeps its full size.
+ * same distance and a center/center origin.
  */
-const CARD_ANGLE = 120;
 const AUTOPLAY_SECONDS_PER_CARD = 4;
 const AUTOPLAY_RESUME_DELAY = 1000;
 const RAD = Math.PI / 180;
@@ -24,55 +23,23 @@ function positive(value, name) {
 function createOrbitGeometry({
   width,
   height,
-  sideWidth,
-  sideHeight,
-  sideOffset,
-  sideTop = (height - sideHeight) / 2,
-  perspective = 900,
+  deckWidth,
+  cardCount,
 }) {
   const w = positive(width, 'width');
   const h = positive(height, 'height');
-  const sw = positive(sideWidth, 'sideWidth');
-  const sh = positive(sideHeight, 'sideHeight');
-  const offset = positive(sideOffset, 'sideOffset');
-  if (!Number.isFinite(sideTop)) throw new RangeError('sideTop must be a finite number.');
-  const sideOffsetY = sideTop - (h - sh) / 2;
-  const p = positive(perspective, 'perspective');
-  const sinSide = Math.sin(CARD_ANGLE * RAD);
-  const outer = offset + sw / 2;
-  const inner = offset - sw / 2;
-  const visibleSideHeight = sh - (sw < 110 ? 10.303 : 10.322);
-  if (visibleSideHeight <= 0 || inner < 0) {
-    throw new RangeError('Side bounds must have a positive visible height and stay on their own side.');
-  }
-
-  // At 120 degrees the outer edge is closer to the camera. Calibrate both
-  // projected horizontal edges and that edge's maximum visible height.
-  const d0 = h * p / visibleSideHeight;
-  const halfSidePlaneWidth = p * (outer - inner) * h / visibleSideHeight /
-    (p + 2 * sinSide * inner);
-  const distance = d0 + sinSide * halfSidePlaneWidth;
-  const radiusZ = (distance - p) / 1.5;
-  const sideCenterX = outer * h / visibleSideHeight - halfSidePlaneWidth / 2;
-  const radiusX = sideCenterX / sinSide;
-  const sideScaleX = 2 * halfSidePlaneWidth / w;
+  // Keep the camera close enough for side panels to visibly recede at every size.
+  const p = w * 1.2;
+  const outer = Math.min(positive(deckWidth, 'deckWidth') / 2, p * .8);
+  // Fit the lateral card's near edge to the deck after perspective projection.
+  const radius = outer * (p - w / 2) / (p - outer);
 
   return Object.freeze({
     width: w,
     height: h,
-    sideWidth: sw,
-    sideHeight: sh,
-    sideOffset: offset,
-    sideTop,
-    sideOffsetY,
     perspective: p,
-    visibleSideHeight,
-    radiusX,
-    radiusZ,
-    sideScaleX,
-    sideInner: inner,
-    sideOuter: outer,
-    halfSidePlaneWidth,
+    radius,
+    step: 360 / cardCount,
   });
 }
 
@@ -80,61 +47,40 @@ function orbitPose(geometry, cardIndex, phase) {
   if (!Number.isFinite(cardIndex) || !Number.isFinite(phase)) {
     throw new RangeError('cardIndex and phase must be finite numbers.');
   }
-  const yaw = (cardIndex - phase) * CARD_ANGLE;
+  const yaw = (cardIndex - phase) * geometry.step;
   // Keep the returned yaw unwrapped for continuous rotation across cycles.
   // Normalize only the angle used by trigonometry and facing calculations.
   const angle = ((yaw + 180) % 360 + 360) % 360 - 180;
   const theta = angle * RAD;
   const facing = Math.cos(theta);
-  const sideWeight = clamp((1 - facing) / 1.5, 0, 1);
-  const z = geometry.radiusZ * (facing - 1);
-  const scaleX = 1 + (geometry.sideScaleX - 1) * sideWeight;
-  // Both extrema in Y lie on the nearer vertical edge while the rectangle
-  // straddles its center. Compensate with that edge's exact perspective scale
-  // so a -10px screen offset stays -10px despite unequal edge depth.
-  const nearDepth = z + Math.abs(geometry.width / 2 * scaleX * Math.sin(theta));
-  const y = geometry.sideOffsetY * sideWeight * (geometry.perspective - nearDepth) /
-    geometry.perspective;
+  const sin = Math.sin(theta);
   return {
-    x: geometry.radiusX * Math.sin(theta),
-    y,
-    z,
+    x: geometry.radius * sin,
+    z: geometry.radius * (facing - 1),
     yaw,
     angle,
-    scaleX,
     facing,
+    sin,
   };
 }
 
-/** Project the full CSS-transformed rectangle, for calibration and checks. */
-function projectOrbitQuad(geometry, pose) {
+/** Match the deck's CSS perspective when testing clicks on overlapping cards. */
+function projectOrbitCorners(geometry, pose) {
   const halfWidth = geometry.width / 2;
   const halfHeight = geometry.height / 2;
-  const theta = pose.angle * RAD;
-  const cos = Math.cos(theta);
-  const sin = Math.sin(theta);
-  const points = [
+  return [
     [-halfWidth, -halfHeight],
     [halfWidth, -halfHeight],
     [halfWidth, halfHeight],
     [-halfWidth, halfHeight],
   ].map(([localX, localY]) => {
-    const scaledX = localX * pose.scaleX;
-    const x = pose.x + scaledX * cos;
-    const z = pose.z - scaledX * sin;
+    const x = pose.x + localX * pose.facing;
+    const z = pose.z - localX * pose.sin;
     const denominator = geometry.perspective - z;
     if (denominator <= 0) throw new RangeError('The projected card crosses the camera plane.');
     const scale = geometry.perspective / denominator;
-    return { x: x * scale, y: ((pose.y ?? 0) + localY) * scale, z, scale };
+    return { x: x * scale, y: localY * scale };
   });
-  const left = Math.min(...points.map(point => point.x));
-  const right = Math.max(...points.map(point => point.x));
-  const top = Math.min(...points.map(point => point.y));
-  const bottom = Math.max(...points.map(point => point.y));
-  return {
-    points,
-    bounds: { left, right, top, bottom, width: right - left, height: bottom - top },
-  };
 }
 
 
@@ -371,6 +317,7 @@ function mountServices(root) {
   const deck = root.querySelector('[data-services-deck]');
   const cards = [...root.querySelectorAll('[data-service-id]')].map(element => ({
     element, id: element.dataset.serviceId, title: element.dataset.title || element.dataset.serviceId,
+    kind: element.dataset.servicesKind || element.dataset.serviceId,
     hover: element.querySelector('[data-services-hover]'),
     rotor: element.querySelector('.services-card__rotator'),
     side: element.querySelector('[data-services-side]'),
@@ -383,8 +330,9 @@ function mountServices(root) {
     open: element.querySelector('[data-services-flip]'),
     close: element.querySelector('[data-services-close]'),
   }));
-  if (!deck || cards.length !== 3 || new Set(cards.map(card => card.id)).size !== 3) {
-    throw new Error('The services screen needs three uniquely named cards.');
+  const cardCount = cards.length;
+  if (!deck || cardCount < 3 || new Set(cards.map(card => card.id)).size !== cardCount) {
+    throw new Error('The services screen needs at least three uniquely named cards.');
   }
   const owner = root.ownerDocument;
   const view = owner.defaultView;
@@ -409,7 +357,7 @@ function mountServices(root) {
   }
 
   const limit = (value, min, max) => Math.min(max, Math.max(min, value));
-  const wrap = value => ((value % 3) + 3) % 3;
+  const wrap = value => ((value % cardCount) + cardCount) % cardCount;
   const focus = element => element?.focus({ preventScroll: true });
   const emit = (name, detail) => root.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
   let index = Math.max(0, cards.findIndex(card => card.element.dataset.position === 'active'));
@@ -454,17 +402,19 @@ function mountServices(root) {
   }
   function renderState() {
     root.dataset.activeService = cards[index].id;
-    if (counter) counter.textContent = `${index + 1} - 3`;
-    for (const word of words) word.dataset.active = String(word.dataset.servicesWord === cards[index].id);
+    if (counter) counter.textContent = `${index + 1} - ${cardCount}`;
+    for (const word of words) word.dataset.active = String(word.dataset.servicesWord === cards[index].kind);
     cards.forEach((card, cardIndex) => {
       const active = cardIndex === index;
       const reverse = active && flipped;
-      card.element.dataset.position = active ? 'active' : cardIndex === wrap(index + 1) ? 'next' : 'previous';
+      const position = active ? 'active' : cardIndex === wrap(index + 1) ? 'next' :
+        cardIndex === wrap(index - 1) ? 'previous' : 'rear';
+      card.element.dataset.position = position;
       card.element.dataset.flipped = String(reverse);
       inert(card.front, !active || reverse);
       inert(card.back, !active || !reverse);
-      card.select.hidden = active;
-      card.select.disabled = active;
+      card.select.hidden = active || position === 'rear';
+      card.select.disabled = card.select.hidden;
       card.select.setAttribute('aria-label', `Show ${card.title}`);
       card.open.setAttribute('aria-label', `Show ${card.title} details`);
       card.open.setAttribute('aria-expanded', String(reverse));
@@ -474,7 +424,7 @@ function mountServices(root) {
 
   function announceSelection(previous, automatic = false) {
     if (index === previous) return;
-    if (!automatic && status) status.textContent = `${cards[index].title}, ${index + 1} of 3`;
+    if (!automatic && status) status.textContent = `${cards[index].title}, ${index + 1} of ${cardCount}`;
     emit('services:change', { id: cards[index].id, index });
   }
 
@@ -522,7 +472,7 @@ function mountServices(root) {
     const candidate = typeof value === 'number' && Number.isFinite(value) ? wrap(Math.trunc(value)) : cards.findIndex(card => card.id === value);
     if (candidate < 0 || candidate === index) return false;
     if (pointer) cancelPointer();
-    const nearest = Math.round((orbit.value - candidate) / 3) * 3 + candidate;
+    const nearest = Math.round((orbit.value - candidate) / cardCount) * cardCount + candidate;
     return targetPhase(nearest, moveFocus);
   }
 
@@ -535,13 +485,13 @@ function mountServices(root) {
     root.dataset.servicesPhase = orbit.value.toFixed(5);
     cards.forEach((card, cardIndex) => {
       const pose = orbitPose(geometry, cardIndex, orbit.value);
-      card.element.style.transform = `translate3d(calc(-50% + ${pose.x.toFixed(4)}px),${pose.y.toFixed(4)}px,${pose.z.toFixed(4)}px) rotateY(${pose.yaw.toFixed(4)}deg) scaleX(${pose.scaleX.toFixed(6)})`;
+      card.element.style.transform = `translate3d(calc(-50% + ${pose.x.toFixed(4)}px),0,${pose.z.toFixed(4)}px) rotateY(${pose.yaw.toFixed(4)}deg)`;
       card.element.dataset.orbitAngle = pose.angle.toFixed(3);
-      // The centered card stays flat. Side and rear cards bow progressively.
-      card.bend.orbit = bendCards ? limit((1 - pose.facing) / 1.5, 0, 1) : 0;
+      // The card bends toward the cylindrical arc as it turns from the center.
+      card.bend.orbit = bendCards ? 1 - Math.max(0, pose.facing) ** 2 : 0;
       paintCardBend(card);
       // The off-center planes turn away from the perspective camera before their yaw reaches 90°.
-      const viewFacing = pose.facing - pose.x * Math.sin(pose.angle * RAD) / (geometry.perspective - pose.z);
+      const viewFacing = pose.facing - pose.x * pose.sin / (geometry.perspective - pose.z);
       const frontFacing = viewFacing > .015;
       card.rotor.style.display = frontFacing ? '' : 'none';
       card.side.style.display = frontFacing ? 'none' : '';
@@ -610,14 +560,10 @@ function mountServices(root) {
   }
   function measure() {
     const width = cards[0].element.offsetWidth, height = cards[0].element.offsetHeight;
-    if (!width || !height) return;
-    const style = getComputedStyle(root);
-    const number = name => Number.parseFloat(style.getPropertyValue(name));
-    const fit = Math.min(1, height / (number('--services-card-height') || height));
+    const deckWidth = deck.offsetWidth;
+    if (!width || !height || !deckWidth) return;
     geometry = createOrbitGeometry({
-      width, height,
-      sideWidth: number('--services-side-width') * fit, sideHeight: number('--services-side-height') * fit,
-      sideOffset: number('--services-side-offset') * fit, sideTop: number('--services-side-top') * fit,
+      width, height, deckWidth, cardCount: cards.length,
     });
     deck.style.perspective = `${geometry.perspective}px`;
     paintOrbit(true);
@@ -762,14 +708,20 @@ function mountServices(root) {
     const hits = [];
     cards.forEach((card, cardIndex) => {
       const pose = orbitPose(geometry, cardIndex, orbit.value);
-      const points = projectOrbitQuad(geometry, pose).points;
+      const points = projectOrbitCorners(geometry, pose);
       const crosses = points.map((point, i) => {
         const next = points[(i + 1) % points.length];
         return (next.x - point.x) * (y - point.y) - (next.y - point.y) * (x - point.x);
       });
-      if (crosses.every(value => value >= -.01) || crosses.every(value => value <= .01)) hits.push({ cardIndex, z: pose.z });
+      if (crosses.every(value => value >= -.01) || crosses.every(value => value <= .01)) {
+        // Depth at the cursor determines which of two overlapping planes is in front.
+        const divisor = x * pose.sin - geometry.perspective * pose.facing;
+        if (Math.abs(divisor) < .001) return;
+        const distance = (pose.x * pose.sin + (pose.z - geometry.perspective) * pose.facing) / divisor;
+        if (distance > 0) hits.push({ cardIndex, distance });
+      }
     });
-    return hits.sort((a,b) => b.z - a.z)[0]?.cardIndex ?? -1;
+    return hits.sort((a, b) => a.distance - b.distance)[0]?.cardIndex ?? -1;
   }
 
   deck.addEventListener('click', event => {
@@ -801,7 +753,8 @@ function mountServices(root) {
   deck.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
     if (event.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
-    const destination = event.key === 'ArrowRight' ? index + 1 : event.key === 'ArrowLeft' ? index - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : null;
+    const destination = event.key === 'ArrowRight' ? index + 1 : event.key === 'ArrowLeft' ? index - 1 :
+      event.key === 'Home' ? 0 : event.key === 'End' ? cardCount - 1 : null;
     if (destination !== null) {
       event.preventDefault(); event.stopPropagation(); select(destination, true);
     } else if (event.key === 'Escape' && flipped) {

@@ -44,7 +44,7 @@ function audit(directory,{staged=false}={}){
   assert(html.indexOf('./services.js')<html.indexOf('./services-scroll.js'),'Services mounts before its scroll owner');
   assert(html.indexOf('data-services data-active-service=')>html.indexOf('class="works-journey"'),'Services follows Works in the static document');
   const servicePhotos=[...html.matchAll(/<img\b[^>]*data-chapter-image="services-[^"]+"[^>]*>/g)].map(match=>match[0]);
-  assert.equal(servicePhotos.length,6,'Services has three shared front/rear image pairs');
+  assert.equal(servicePhotos.length,8,'Services has four shared front/rear image pairs');
   assert(servicePhotos.every(tag=>! /\bsrc=/.test(tag)&&/decoding="async"/.test(tag)),'Services photos stay deferred until their chapter approaches');
   const loaded=[{name:'index.html',text:html},...runtime.map(name=>({name,text:fs.readFileSync(resolve(name),'utf8')}))];
   for(const file of loaded){
