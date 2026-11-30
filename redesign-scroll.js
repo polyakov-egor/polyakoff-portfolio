@@ -294,8 +294,8 @@
     const scale = frameScale * .53 + (1 - frameScale * .53) * (1 - departure) ** 1.28;
     const heroHidden = departure >= 1;
     const hideIntro = distance > 1;
-    // Build the extra distortion while the last part of the panel is still visible.
-    const heroWarp = smooth(progress(departure, .26, .51)) * (1 - smooth(progress(departure, .61, .71)));
+    // Build the extra bow while the last part of the panel is still visible.
+    const lateBend = smooth(progress(departure, .26, .51)) * (1 - smooth(progress(departure, .61, .71)));
 
     plane.setAttribute('aria-hidden', String(heroHidden));
     plane.classList.toggle('is-moving', departure > 0 && !heroHidden);
@@ -303,7 +303,7 @@
       (-width * 1.2 * departure) + 'px,' + (-height * .38 * departure) +
       'px,0) rotateY(' + (62 * departure) + 'deg) rotateX(' + (-13 * bend) + 'deg) rotateZ(' + (-13 * departure) + 'deg) scale(' + scale + ')' : 'none');
     plane.style.setProperty('--redesign-hero-trim', phone ? (height * .086 * departure) + 'px' : '0px');
-    window.HeroPlaneBend?.set(scene, heroHidden ? 0 : .55 * bend + .45 * heroWarp, .76 * heroWarp);
+    window.HeroPlaneBend?.set(scene, heroHidden ? 0 : .55 * bend + .45 * lateBend);
     window.HeroDepthEffect?.setScrollGate(1 - smooth(progress(distance, 0, height * .27)));
     window.HeroWelcomeStack?.setVisible(!hideIntro);
 
@@ -314,9 +314,8 @@
     const aboutX = width * .84 * remaining;
     const aboutY = height * .29 * remaining;
     const aboutScale = 1 - .5 * remaining - .75 * copyExit;
-    const aboutWarpEntry = smooth(progress(arrival, .07, .22));
-    const aboutBend = aboutWarpEntry * (1 - smooth(progress(arrival, .26, 1)));
-    const aboutGlitch = .72 * aboutWarpEntry * (1 - smooth(progress(arrival, .26, .94)));
+    const aboutBendEntry = smooth(progress(arrival, .07, .22));
+    const aboutBend = aboutBendEntry * (1 - smooth(progress(arrival, .26, 1)));
     about.style.setProperty('--redesign-about-transform',
       'translate3d(' + aboutX + 'px,' + aboutY + 'px,0) rotateY(' + (-53 * remaining) +
       'deg) rotateX(' + (17 * remaining) + 'deg) rotateZ(' + (8 * remaining) +
@@ -324,7 +323,7 @@
     about.style.setProperty('--redesign-about-alpha', String(1 - copyExit ** 1.35));
     about.toggleAttribute('data-about-exiting', copyExit > 0);
     about.setAttribute('aria-hidden', String(!aboutVisible));
-    window.HeroPlaneBend?.set(firstStatement, aboutBend, aboutGlitch, 'about');
+    window.HeroPlaneBend?.set(firstStatement, aboutBend, 'about');
     paintAboutStatements();
     const logoProgress = smooth(progress(distance, height * .095, height * .49));
     logo.style.opacity = String(logoProgress);
@@ -374,7 +373,7 @@
       delete hero.dataset.aboutActive;
       cursor?.classList.remove('is-past-hero');
       window.HeroPlaneBend?.set(scene, 0);
-      window.HeroPlaneBend?.set(firstStatement, 0, 0, 'about');
+      window.HeroPlaneBend?.set(firstStatement, 0, 'about');
       window.HeroDepthEffect?.setScrollGate(1);
       window.HeroWelcomeStack?.setVisible(true);
       window.ServicesScrollChapter?.update(0, { now, reducedMotion: true });

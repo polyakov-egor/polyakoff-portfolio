@@ -52,9 +52,14 @@ const cards=['web','app','motion'].map((id,index)=>{
 root.queries.set('[data-service-id]',cards);root.queries.set('[data-services-word]',[]);
 root.queries.set('[data-services-surface]',cards.flatMap(card=>['[data-services-side]','[data-services-front]','[data-services-back]'].map(selector=>card.querySelector(selector))));
 doc.querySelectorAll=selector=>selector==='[data-services]'?[root]:[];
-let time=0;const raf=new Map(),observers=[],resizeObservers=[];
+let time=0;const raf=new Map(),timers=new Map(),observers=[],resizeObservers=[];
 view.requestAnimationFrame=fn=>{const id=++view.nextFrame;raf.set(id,fn);return id;};view.nextFrame=0;
-view.cancelAnimationFrame=id=>raf.delete(id);view.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
+view.cancelAnimationFrame=id=>raf.delete(id);
+view.setTimeout=(callback,delay)=>{const id=++view.nextFrame;timers.set(id,{callback,at:time+delay});return id;};
+view.clearTimeout=id=>timers.delete(id);
+const reduced=Object.assign(new Node(),{matches:false});
+const fine=Object.assign(new Node(),{matches:true});
+view.matchMedia=query=>query.includes('prefers-reduced-motion')?reduced:fine;
 view.getSelection=()=>({isCollapsed:true});
 let squircleCalls=0;
 view.HeroSquircle={path(){squircleCalls++;return'M0,0';}};
@@ -70,11 +75,51 @@ assert.equal(squircleCalls,0,'Square card surfaces never acquire a runtime squir
 assert.equal(raf.size,0,'Mounting far below the hero does not start a background clock');
 api.setVisible(false);observers[0].fn([{isIntersecting:true}]);
 assert.equal(raf.size,0,'A transformed tall panel intersecting behind Works stays asleep');
+assert.equal(timers.size,0,'Hidden cards do not have an autoplay timer');
 api.setVisible(true);assert.equal(raf.size,1);
-function frame(){time+=1000/60;const jobs=[...raf.values()];raf.clear();for(const fn of jobs)fn(time);}
+function frame(){
+  time+=1000/60;
+  for(const [id,{callback,at}] of timers)if(at<=time){timers.delete(id);callback();}
+  const jobs=[...raf.values()];raf.clear();for(const fn of jobs)fn(time);
+}
+function advance(frames){for(let index=0;index<frames;index++)frame();}
+function until(condition,message){for(let index=0;index<1800&&!condition();index++)frame();assert(condition(),message);}
 function settle(){for(let i=0;raf.size&&i<600;i++)frame();assert.equal(raf.size,0,'Spring settles without an idle RAF');}
-settle();assert.equal(api.activeId,'web');
 function event(type,props={}){const e={type,target:deck,isPrimary:true,button:0,pointerId:1,pointerType:'touch',cancelable:true,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){},stopImmediatePropagation(){},...props};deck.dispatchEvent(e);return e;}
+const phase=()=>Number(root.dataset.servicesPhase);
+const hover=type=>event(type,{pointerType:'mouse',clientX:240,clientY:210});
+until(()=>root.dataset.servicesMotion==='autoplay','A visible unpaused deck starts rotating');
+advance(30);
+const initialPhase=phase();
+advance(30);
+const firstStep=phase()-initialPhase;
+advance(30);
+const secondStep=phase()-initialPhase-firstStep;
+assert(firstStep>0 && Math.abs(firstStep-secondStep)<.0002,'Autoplay uses steady speed between cards');
+until(()=>phase()>1.68&&phase()<1.74,'Autoplay crosses a card center and keeps moving');
+hover('pointerenter');settle();
+assert.equal(phase(),2,'Hover between cards aligns the closest card');
+assert.equal(api.activeId,'motion');
+advance(150);
+assert.equal(phase(),2,'Hover and dwell keep the aligned card still');
+assert.equal(timers.size,0,'Paused cards have no autoplay timer');
+hover('pointerleave');
+until(()=>root.dataset.servicesMotion==='autoplay'&&phase()>2,'Leaving the deck resumes rotation');
+api.setVisible(false);
+const hiddenPhase=phase();
+advance(150);
+assert.equal(phase(),hiddenPhase,'The host pauses autoplay while Services is hidden');
+assert.equal(raf.size+timers.size,0,'Hidden cards do not keep scheduling work');
+api.setVisible(true);
+until(()=>root.dataset.servicesMotion==='autoplay','Autoplay resumes after the deck returns');
+reduced.matches=true;reduced.dispatchEvent({type:'change'});settle();
+const reducedPhase=phase();
+advance(150);
+assert.equal(phase(),reducedPhase,'Reduced motion keeps the deck still');
+assert.equal(reducedPhase,Math.round(reducedPhase),'Reduced motion presents a centered card');
+hover('pointerenter');
+reduced.matches=false;reduced.dispatchEvent({type:'change'});settle();
+api.select('web');settle();assert.equal(api.activeId,'web');
 
 const appSelect=cards[1].querySelector('[data-services-select]');
 event('pointerdown',{target:appSelect,pointerType:'mouse',clientX:400,clientY:250});
@@ -179,10 +224,10 @@ assert.equal(cards[1].querySelector('[data-services-back]').inert,false);
 assert(event('keydown',{key:'Home',target:deck}).defaultPrevented,'Focused Home belongs only to the carousel');
 settle();assert.equal(api.activeId,'web');
 api.select('motion');assert(raf.size);api.setVisible(false);assert.equal(raf.size,0,'Leaving Services suspends an in-flight spring immediately');
-api.setVisible(true);settle();assert.equal(api.activeId,'motion');
+api.setVisible(true);hover('pointerenter');settle();assert.equal(api.activeId,'motion');
 assert.equal(doc.autoScrolls,0,'Every explicit focus transfer opts out of page scrolling');
 assert(doc.focusCalls.every(call=>call.options?.preventScroll),'All pointer and keyboard focus transfers preserve page position');
 assert.equal(view.listeners.get('wheel'),undefined,'The module adds no global wheel interception');
 assert.equal(deck.listeners.get('wheel'),undefined,'The module adds no deck wheel interception');
-api.destroy();assert.equal(raf.size,0);assert.equal(view.ServicesScreens.get(root),undefined);
-console.log('Services module checks passed: square surfaces, mouse/touch halfway snap and fast flicks, release samples/cancellation, phone resize, stable focus, native vertical/text/link gestures, inert sides and sleeping shared spring.');
+api.destroy();assert.equal(raf.size+timers.size,0);assert.equal(view.ServicesScreens.get(root),undefined);
+console.log('Services module checks passed: steady autoplay, hover alignment, reduced and hidden motion, square surfaces, mouse/touch halfway snap and fast flicks, release samples/cancellation, phone resize, stable focus, native vertical/text/link gestures and inert sides.');

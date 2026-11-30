@@ -1,26 +1,18 @@
-/* Scroll-driven bow and image displacement for the Hero and About planes. */
+/* Surface bow shared by Hero, About and the Services cards. */
 (() => {
   'use strict';
 
   const svgNamespace = 'http://www.w3.org/2000/svg';
   const mapSize = 128;
   const profiles = {
-    hero: { bowScale: .18, glitchScale: .064, direction: 1, padX: 0, padY: 0 },
-    about: { bowScale: .18, glitchScale: .050, direction: -1, padX: .10, padY: .14 },
+    hero: { scale: .18, direction: 1, padX: 0, padY: 0 },
+    about: { scale: .18, direction: -1, padX: .10, padY: .14 },
+    card: { scale: .16, direction: 0, padX: 0, padY: 0 },
   };
-  const glitchBands = [
-    [.100, .012, .33, -.12],
-    [.177, .024, -.72, .09],
-    [.282, .011, .52, 0],
-    [.394, .030, .84, -.12],
-    [.515, .016, -.63, .08],
-    [.611, .009, .42, 0],
-    [.684, .028, -.88, .13],
-    [.784, .017, .71, 0],
-    [.870, .012, -.49, -.07],
-    [.929, .023, .58, 0],
-  ];
   const states = new Map();
+  const cardStates = new WeakMap();
+  const maps = new WeakMap();
+  let cardFilterCount = 0;
   let svg;
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -32,7 +24,7 @@
     return node;
   }
 
-  function createMap(profile, kind) {
+  function createMap(profile) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = mapSize;
     const context = canvas.getContext('2d');
@@ -44,7 +36,6 @@
     for (let row = 0; row < mapSize; row++) {
       const v = row / (mapSize - 1) * height - profile.padY;
       const y = clamp(2 * v - 1, -1, 1);
-      const band = kind === 'glitch' && glitchBands.find(([center, size]) => Math.abs(v - center) < size / 2);
       for (let column = 0; column < mapSize; column++) {
         const u = column / (mapSize - 1) * width - profile.padX;
         const x = clamp(2 * u - 1, -1, 1);
@@ -52,18 +43,10 @@
           ? Math.min(1, (u + profile.padX) / profile.padX, (1 + profile.padX - u) / profile.padX,
             (v + profile.padY) / profile.padY, (1 + profile.padY - v) / profile.padY)
           : 1;
-        let red = 0;
-        let green = 0;
-        if (kind === 'bow') {
-          // Compress the edges around a forward-facing center, like the Works mesh.
-          const edge = 1 - Math.cos(x * Math.PI / 2);
-          red = -90 * x * (1 - edge) - profile.direction * 21 * y * y;
-          green = 118 * y * edge;
-        } else if (band) {
-          // Displace the layer content in a few narrow, fixed horizontal strips.
-          red = 124 * band[2] * profile.direction * (1 - .18 * x * x);
-          green = 124 * band[3];
-        }
+        // Compress the edges around a forward-facing center, like the Works mesh.
+        const edge = 1 - Math.cos(x * Math.PI / 2);
+        const red = -90 * x * (1 - edge) - profile.direction * 21 * y * y;
+        const green = 118 * y * edge;
         const index = 4 * (row * mapSize + column);
         pixels.data[index] = Math.round(127.5 + red * padding);
         pixels.data[index + 1] = Math.round(127.5 + green * padding);
@@ -74,48 +57,37 @@
     return canvas.toDataURL('image/png');
   }
 
-  function addDisplacement(filter, region, name, map, input) {
-    const source = element('feImage', {
-      ...region,
-      href: map,
-      preserveAspectRatio: 'none',
-      result: `${name}Map`,
-    });
-    const warp = element('feDisplacementMap', {
-      ...region,
-      in: input,
-      in2: `${name}Map`,
-      result: name,
-      xChannelSelector: 'R',
-      yChannelSelector: 'G',
-      scale: '0',
-    });
-    filter.append(source, warp);
-    return warp;
+  function getMap(profile) {
+    if (!maps.has(profile)) {
+      // Attach filters after their texture has decoded so the live content stays visible.
+      const texture = new Promise(resolve => {
+        const map = createMap(profile);
+        if (!map) { resolve(null); return; }
+        const image = new Image();
+        image.onload = () => resolve(map);
+        image.onerror = () => resolve(null);
+        image.src = map;
+      }).catch(() => null);
+      maps.set(profile, texture);
+    }
+    return maps.get(profile);
   }
 
   function paint(state) {
-    if (state.filteredPlane && (state.filteredPlane !== state.plane || !state.active)) {
-      state.filteredPlane.style.removeProperty('filter');
-      state.filteredPlane = null;
+    const active = Number(state.bow) > 0;
+    if (state.filteredSurfaces && (state.filteredSurfaces !== state.surfaces || !active)) {
+      for (const surface of state.filteredSurfaces) surface.style.removeProperty('filter');
+      state.filteredSurfaces = null;
     }
-    if (!state.filter || !state.active) return;
+    if (!state.bowWarp || !active) return;
 
     if (state.bow !== state.paintedBow) {
       state.bowWarp.setAttribute('scale', state.bow);
       state.paintedBow = state.bow;
     }
-    if (state.glitch !== state.paintedGlitch) {
-      const useGlitch = Number(state.glitch) > 0;
-      if (useGlitch !== (Number(state.paintedGlitch) > 0)) {
-        state.bowWarp.setAttribute('in', useGlitch ? 'glitch' : 'SourceGraphic');
-      }
-      state.glitchWarp.setAttribute('scale', state.glitch);
-      state.paintedGlitch = state.glitch;
-    }
-    if (!state.filteredPlane) {
-      state.filteredPlane = state.plane;
-      state.filteredPlane.style.filter = state.reference;
+    if (!state.filteredSurfaces) {
+      state.filteredSurfaces = state.surfaces;
+      for (const surface of state.surfaces) surface.style.filter = state.reference;
     }
   }
 
@@ -124,24 +96,8 @@
     if (!window.CSS?.supports?.('filter', state.reference)) return;
     if (!('scale' in document.createElementNS(svgNamespace, 'feDisplacementMap'))) return;
 
-    let bowMap;
-    let glitchMap;
-    try {
-      bowMap = createMap(profile, 'bow');
-      glitchMap = createMap(profile, 'glitch');
-    } catch { return; }
-    if (!bowMap || !glitchMap) return;
-
-    // Attach the filter only after both textures have decoded, so the live content is always visible.
-    const images = [bowMap, glitchMap].map(source => {
-      const image = new Image();
-      return new Promise((resolve, reject) => {
-        image.onload = resolve;
-        image.onerror = reject;
-        image.src = source;
-      });
-    });
-    Promise.all(images).then(() => {
+    getMap(profile).then(map => {
+      if (!map) return;
       if (!svg) {
         svg = element('svg', { width: '0', height: '0', 'aria-hidden': 'true', focusable: 'false' });
         svg.style.position = 'absolute';
@@ -156,33 +112,62 @@
         primitiveUnits: 'objectBoundingBox',
         'color-interpolation-filters': 'sRGB',
       });
-      state.glitchWarp = addDisplacement(filter, region, 'glitch', glitchMap, 'SourceGraphic');
-      state.bowWarp = addDisplacement(filter, region, 'bow', bowMap, 'SourceGraphic');
+      const source = element('feImage', {
+        ...region,
+        href: map,
+        preserveAspectRatio: 'none',
+        result: 'bowMap',
+      });
+      state.bowWarp = element('feDisplacementMap', {
+        ...region,
+        in: 'SourceGraphic',
+        in2: 'bowMap',
+        xChannelSelector: 'R',
+        yChannelSelector: 'G',
+        scale: '0',
+      });
+      filter.append(source, state.bowWarp);
       svg.append(filter);
-      state.filter = filter;
       paint(state);
-    }).catch(() => {});
+    });
+  }
+
+  function createState(id, surfaces) {
+    return { id, reference: `url(#${id})`, surfaces };
+  }
+
+  function setBow(state, profile, bend) {
+    state.bow = (profile.scale * bend).toFixed(5);
+    if (!state.initialized && Number(state.bow) > 0) initialize(state, profile);
+    paint(state);
   }
 
   window.HeroPlaneBend = {
-    set(plane, bend, glitch = 0, profileName = 'hero') {
+    set(plane, bend, profileName = 'hero') {
       const profile = profiles[profileName];
       if (!plane?.style || !profile) return;
 
-      const bow = (profile.bowScale * strength(bend)).toFixed(5);
-      const slices = (profile.glitchScale * strength(glitch)).toFixed(5);
-      const active = Number(bow) > 0 || Number(slices) > 0;
+      const amount = strength(bend);
       let state = states.get(profileName);
       if (!state) {
-        if (!active) return;
-        const id = `${profileName}-plane-bend-filter`;
-        state = { id, reference: `url(#${id})` };
+        if (!amount) return;
+        state = createState(`${profileName}-plane-bend-filter`, [plane]);
         states.set(profileName, state);
       }
 
-      Object.assign(state, { plane, bow, glitch: slices, active });
-      if (!state.initialized && active) initialize(state, profile);
-      paint(state);
+      if (state.surfaces[0] !== plane) state.surfaces = [plane];
+      setBow(state, profile, amount);
+    },
+    setCard(surfaces, bend) {
+      if (!surfaces?.length) return;
+      const amount = strength(bend);
+      let state = cardStates.get(surfaces);
+      if (!state) {
+        if (!amount) return;
+        state = createState(`services-card-bend-filter-${++cardFilterCount}`, surfaces);
+        cardStates.set(surfaces, state);
+      }
+      setBow(state, profiles.card, amount);
     },
   };
 })();
