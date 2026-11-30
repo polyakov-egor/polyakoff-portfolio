@@ -22,6 +22,7 @@
   const lerp = (a, b, t) => a + (b - a) * t;
   const place = (element, x, y, scaleX = 1, scaleY = scaleX) => {
     element.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scaleX}, ${scaleY})`;
+    return { x, y, scaleX, scaleY };
   };
   let currentVariant;
 
@@ -63,23 +64,24 @@
     }
 
     const reference = frames[variants.indexOf(variant)];
+    let wordmark;
     if (width >= 1920) {
       // Anchor the actual PNG, not the uncropped Figma vector, to the bottom.
       const [rasterWidth, rasterHeight] = exports[variant].raster;
       const scale = (width - 48) / reference.wordmark[2];
-      place(layers.wordmark, (width - rasterWidth * scale) / 2, height - rasterHeight * scale, scale);
+      wordmark = place(layers.wordmark, (width - rasterWidth * scale) / 2, height - rasterHeight * scale, scale);
     } else if (variant === 'tablet') {
       const [x, y, w, h] = bounds('wordmark');
       const [nodeW, nodeH, intrinsicW, intrinsicH] = exports.tablet.wordmark;
       const sx = w / nodeW, sy = h / nodeH;
-      place(layers.wordmark, x - (intrinsicW - nodeW) / 2 * sx, y - (intrinsicH - nodeH) / 2 * sy, sx, sy);
+      wordmark = place(layers.wordmark, x - (intrinsicW - nodeW) / 2 * sx, y - (intrinsicH - nodeH) / 2 * sy, sx, sy);
     } else {
       const [, y, , h] = bounds('wordmark');
       const [, refY] = reference.wordmark;
       const [, nodeH, , intrinsicH] = exports[variant].wordmark;
       const sy = h / nodeH;
       const cropY = Math.max(0, refY - (intrinsicH - nodeH) / 2);
-      place(layers.wordmark, 0, y + (cropY - refY) * sy, width / reference.width, sy);
+      wordmark = place(layers.wordmark, 0, y + (cropY - refY) * sy, width / reference.width, sy);
     }
     const [x, y, w, h] = bounds('portrait');
     for (const layer of [layers.portrait, layers.depth]) {
@@ -94,8 +96,8 @@
       (height - 1305 * backgroundScale) / 2, backgroundScale);
     hero.style.setProperty('--intro-top', `${lerp(lower.intro / lower.height, upper.intro / upper.height, t) * height}px`);
     // The scroll story morphs this viewport composition into the about portrait.
-    // Keep a clean source rectangle so resize never reads an animated transform.
-    hero.heroLayout = { width, height, portrait: { x, y, width: w, height: h } };
+    // Keep neutral layer positions so effects never read an animated transform.
+    hero.heroLayout = { width, height, portrait: { x, y, width: w, height: h }, wordmark };
     hero.dispatchEvent(new CustomEvent('hero:layout', { detail: hero.heroLayout }));
   }
   new ResizeObserver(layout).observe(hero);

@@ -1,12 +1,14 @@
 (() => {
   'use strict';
   const hero = document.querySelector('.hero');
-  const host = hero?.querySelector('.hero__portrait-breath');
-  const portrait = host?.querySelector('[data-layer="portrait"]');
-  if (!portrait) return;
+  const portraitHost = hero?.querySelector('.hero__portrait-breath');
+  const portrait = portraitHost?.querySelector('[data-layer="portrait"]');
+  const wordmarkHost = hero?.querySelector('.hero__wordmark-scale');
+  const wordmark = wordmarkHost?.querySelector('[data-layer="wordmark"]');
+  if (!portrait || !wordmark) return;
 
   const defaults = Object.freeze({
-    enabled: true, particleCount: 160000, particleSize: 4.5, particleOpacity: .9,
+    target: 'portrait', enabled: true, particleCount: 160000, particleSize: 4.5, particleOpacity: .9,
     speed: 1.5, noiseScale: .005, noiseStrength: .10, damping: .873, lifespan: 960,
     imageOpacity: 1, cursorStrength: .36, cursorRadius: 60,
     showImage: true, cursorInteraction: true, paused: false,
@@ -26,16 +28,15 @@
   let visible = true, status = 'waiting';
   let atTop = (window.HeroDepthEffect?.getScrollGate?.() ?? 1) >= .9999;
   let entered = !window.SitePreloader?.isBlocking?.();
-  let bounds = hero.heroLayout?.portrait;
   const pointer = { x: 0, y: 0, fromX: 0, fromY: 0, vx: 0, vy: 0, time: 0, active: false };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const getSettings = () => ({ ...settings });
   const inHero = () => entered && atTop && visible;
   const getState = () => ({
-    status, inHero: inHero(), frames, count: current?.renderer.count ?? 0,
+    status, inHero: inHero(), frames, target: current?.target ?? null, count: current?.renderer.count ?? 0,
     error: status === 'unavailable' ? failure?.error.message : undefined,
   });
-  const canPresent = () => settings.enabled && !reduced.matches && inHero() && !document.hidden && Boolean(bounds);
+  const canPresent = () => settings.enabled && !reduced.matches && inHero() && !document.hidden && hero.heroLayout?.width > 0;
   const canAnimate = () => canPresent() && !settings.paused;
 
   function notify() {
@@ -60,18 +61,18 @@
     pointer.vx = pointer.vy = 0;
   }
 
-  function syncBasePortrait() {
+  function syncBaseImage() {
     const opacity = settings.showImage ? settings.imageOpacity : 0;
     hero.style.setProperty('--hero-three-image-opacity', opacity);
-    window.HeroDepthEffect?.setParticleBaseHidden?.(Boolean(current) && opacity === 0);
+    window.HeroDepthEffect?.setParticleBaseHidden?.(current?.target === 'portrait' && opacity === 0);
   }
 
-  function dropPortrait() {
+  function dropParticles() {
     if (!current) return;
     const previous = current;
     current = null;
-    hero.classList.remove('has-three-particle-portrait');
-    syncBasePortrait();
+    hero.classList.remove(`has-three-particle-${previous.target}`);
+    syncBaseImage();
     previous.canvas.remove();
     previous.renderer.dispose();
   }
@@ -85,11 +86,11 @@
     failure = { key, error };
     invalidatePending();
     stop();
-    dropPortrait();
+    dropParticles();
     showStatus('unavailable');
   }
 
-  function positionCanvas(canvas) {
+  function positionCanvas(canvas, bounds) {
     canvas.style.width = `${bounds.width}px`;
     canvas.style.height = `${bounds.height}px`;
     canvas.style.transform = `translate3d(${bounds.x}px,${bounds.y}px,0)`;
@@ -101,7 +102,28 @@
     return small.matches ? portrait.dataset.colorSmall : portrait.dataset.colorLarge;
   }
 
-  function loadPortrait(source) {
+  function targetProfile() {
+    if (settings.target === 'wordmark') {
+      const source = wordmark.currentSrc || wordmark.src;
+      return { target: 'wordmark', source, key: `wordmark:${source}:${settings.particleCount}` };
+    }
+    return {
+      target: 'portrait', source: portraitSource(),
+      key: `portrait:${small.matches ? 'small' : 'large'}:${settings.particleCount}`,
+    };
+  }
+
+  function targetPlacement(target, image) {
+    const layout = hero.heroLayout;
+    if (target === 'portrait') return { bounds: layout.portrait };
+    const { x, y, scaleX, scaleY } = layout.wordmark;
+    return {
+      bounds: { x: 0, y: 0, width: layout.width, height: layout.height },
+      imageRect: { x, y, width: image.naturalWidth * scaleX, height: image.naturalHeight * scaleY },
+    };
+  }
+
+  function loadImage(source) {
     if (!images.has(source)) {
       const image = new Image();
       image.src = source;
@@ -132,46 +154,48 @@
     frame = requestAnimationFrame(animate);
   }
 
-  async function prepare(source, key) {
+  async function prepare({ target, source, key }) {
     const run = ++generation;
     pendingKey = key;
     showStatus('loading');
     let canvas, renderer;
     try {
-      engineModule ??= import('./hero-three-particle-engine.js?v=3');
-      const [{ createParticleRenderer }, image] = await Promise.all([engineModule, loadPortrait(source)]);
+      engineModule ??= import('./hero-three-particle-engine.js?v=4');
+      const [{ createParticleRenderer }, image] = await Promise.all([engineModule, loadImage(source)]);
       if (run !== generation) return;
-      if (!canPresent()) {
+      if (!canPresent() || targetProfile().key !== key) {
         pendingKey = null;
         sync();
         return;
       }
 
+      const { bounds, imageRect } = targetPlacement(target, image);
       canvas = document.createElement('canvas');
       canvas.className = 'scene-layer scene-layer--three-particles';
       canvas.dataset.layer = 'three-particles';
+      canvas.dataset.particleTarget = target;
       canvas.setAttribute('aria-hidden', 'true');
-      positionCanvas(canvas);
+      positionCanvas(canvas, bounds);
       // The engine shares live controls. Count changes get a new simulation.
       const renderSettings = Object.create(settings);
       Object.defineProperty(renderSettings, 'maxDpr', { get: () => phone.matches ? 1 : 1.25 });
-      renderer = createParticleRenderer({ canvas, image, width: bounds.width, height: bounds.height, settings: renderSettings });
+      renderer = createParticleRenderer({ canvas, image, width: bounds.width, height: bounds.height, settings: renderSettings, imageRect });
       canvas.addEventListener('webglcontextlost', event => {
         event.preventDefault();
         if (canvas === current?.canvas) fallback(new Error('Particle WebGL context was lost'), current.key);
       });
 
       const previous = current;
-      current = { key, canvas, renderer };
+      current = { key, target, canvas, image, renderer, bounds };
       if (previous) {
         previous.canvas.replaceWith(canvas);
         previous.renderer.dispose();
-      } else host.append(canvas);
+      } else (target === 'wordmark' ? wordmarkHost : portraitHost).append(canvas);
       pendingKey = null;
       failure = null;
       frames++;
-      hero.classList.add('has-three-particle-portrait');
-      syncBasePortrait();
+      hero.classList.add(`has-three-particle-${target}`);
+      syncBaseImage();
       sync();
     } catch (error) {
       if (current?.canvas !== canvas) renderer?.dispose();
@@ -183,23 +207,27 @@
     if (!settings.enabled || reduced.matches) {
       invalidatePending();
       stop();
-      dropPortrait();
+      dropParticles();
       showStatus(reduced.matches ? 'reduced' : 'disabled');
       return;
+    }
+    if (current && current.target !== settings.target) {
+      stop();
+      dropParticles();
     }
     if (!canPresent()) {
       stop();
       showStatus(current ? 'paused' : 'waiting');
       return;
     }
-    const source = portraitSource();
-    const key = `${small.matches ? 'small' : 'large'}:${settings.particleCount}`;
+    const profile = targetProfile();
+    const { key } = profile;
     if (failure?.key === key) {
       showStatus('unavailable');
       return;
     }
     if (current?.key !== key) {
-      if (pendingKey !== key) prepare(source, key);
+      if (pendingKey !== key) prepare(profile);
       else showStatus('loading');
       return;
     }
@@ -214,10 +242,13 @@
   }
 
   function updateLayout() {
-    bounds = hero.heroLayout?.portrait;
-    if (current && bounds) {
-      positionCanvas(current.canvas);
-      try { current.renderer.resize(bounds.width, bounds.height); }
+    if (current && hero.heroLayout?.width > 0) {
+      const { bounds, imageRect } = targetPlacement(current.target, current.image);
+      if (bounds.x !== current.bounds.x || bounds.y !== current.bounds.y ||
+          bounds.width !== current.bounds.width || bounds.height !== current.bounds.height) clearPointer();
+      current.bounds = bounds;
+      positionCanvas(current.canvas, bounds);
+      try { current.renderer.resize(bounds.width, bounds.height, imageRect); }
       catch (error) { fallback(error, current.key); }
     }
     sync();
@@ -237,8 +268,9 @@
     for (const name of ['showImage', 'cursorInteraction', 'paused']) {
       if (typeof patch?.[name] === 'boolean') settings[name] = patch[name];
     }
+    if (patch?.target === 'portrait' || patch?.target === 'wordmark') settings.target = patch.target;
     if (!settings.cursorInteraction) clearPointer();
-    syncBasePortrait();
+    syncBaseImage();
     window.dispatchEvent(new CustomEvent('hero-three-particles:settings', { detail: getSettings() }));
     sync();
     if (settings.paused && current && canPresent() &&
@@ -250,7 +282,8 @@
   }
 
   function movePointer(event) {
-    if (!settings.cursorInteraction || !canAnimate() || event.target?.closest?.('[data-effect-controls]')) return;
+    if (!current || !settings.cursorInteraction || !canAnimate() || event.target?.closest?.('[data-effect-controls]')) return;
+    const { bounds } = current;
     const rect = hero.getBoundingClientRect();
     const x = event.clientX - rect.left - bounds.x;
     const y = event.clientY - rect.top - bounds.y;
@@ -283,6 +316,7 @@
     hero.addEventListener(type, clearPointer, { passive: true });
   }
   hero.addEventListener('hero:layout', updateLayout);
+  wordmark.addEventListener('load', () => { if (settings.target === 'wordmark') sync(); });
   window.addEventListener('site:entered', () => { entered = true; sync(); notify(); }, { once: true });
   document.addEventListener('visibilitychange', sync);
   window.addEventListener('blur', clearPointer);

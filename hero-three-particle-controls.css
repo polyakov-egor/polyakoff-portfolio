@@ -65,6 +65,64 @@ html:is(.is-site-loading, .is-site-entering) .hero-three-particle-controls {
   font-size: 12px;
 }
 
+.hero-three-particle-controls__targets {
+  min-inline-size: 0;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+}
+
+.hero-three-particle-controls__targets legend {
+  margin-bottom: 5px;
+  padding: 0;
+  color: rgb(255 255 255 / 75%);
+  font-size: 12px;
+}
+
+.hero-three-particle-controls__target-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid rgb(255 255 255 / 11%);
+  border-radius: 8px;
+}
+
+.hero-three-particle-controls__target-options label {
+  position: relative;
+  min-width: 0;
+}
+
+.hero-three-particle-controls__target-options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.hero-three-particle-controls__target-options span {
+  display: grid;
+  min-height: 44px;
+  padding: 5px 6px;
+  place-items: center;
+  border-radius: 5px;
+  color: rgb(255 255 255 / 75%);
+  text-align: center;
+}
+
+.hero-three-particle-controls__target-options input:checked + span {
+  background: rgb(255 255 255 / 17%);
+  color: #fff;
+}
+
+.hero-three-particle-controls__target-options input:focus-visible + span {
+  outline: 1px solid #fff;
+  outline-offset: -2px;
+}
+
 .hero-three-particle-controls__slider,
 .hero-three-particle-controls__toggle {
   min-width: 0;

@@ -28,6 +28,7 @@
   let api;
   let fields;
   let switches;
+  let targets;
   let status;
 
   function updateValue(field) {
@@ -40,6 +41,8 @@
   function syncSettings() {
     if (!panel) return mount();
     const settings = api.getSettings();
+    const target = settings.target === 'wordmark' ? 'wordmark' : 'portrait';
+    for (const input of targets) input.checked = input.value === target;
     for (const input of switches) input.checked = Boolean(settings[input.dataset.setting]);
     for (const field of fields) {
       const value = settings[field.config.key];
@@ -80,6 +83,19 @@
       <summary>Частицы</summary>
       <div class="hero-three-particle-controls__body">
         <p class="hero-three-particle-controls__status" role="status" hidden></p>
+        <fieldset class="hero-three-particle-controls__targets">
+          <legend>Слой частиц</legend>
+          <div class="hero-three-particle-controls__target-options">
+            <label>
+              <input type="radio" name="hero-three-particle-target" value="portrait">
+              <span>Персонаж</span>
+            </label>
+            <label>
+              <input type="radio" name="hero-three-particle-target" value="wordmark">
+              <span>Фамилия</span>
+            </label>
+          </div>
+        </fieldset>
         <div class="hero-three-particle-controls__grid" lang="en">
           ${sliders.map(({ key, label, min, max, step }) => {
             const [lower, upper] = limits?.[key] || [min, max];
@@ -101,6 +117,7 @@
 
     const summary = panel.querySelector('summary');
     const body = panel.querySelector('.hero-three-particle-controls__body');
+    targets = panel.querySelectorAll('input[name="hero-three-particle-target"]');
     switches = panel.querySelectorAll('input[type="checkbox"]');
     status = panel.querySelector('.hero-three-particle-controls__status');
     fields = sliders.map(config => {
@@ -118,6 +135,13 @@
       return field;
     });
 
+    for (const input of targets) {
+      input.addEventListener('change', () => {
+        if (!input.checked) return;
+        api.setSettings({ target: input.value });
+        syncSettings();
+      });
+    }
     for (const input of switches) {
       input.addEventListener('change', () => {
         api.setSettings({ [input.dataset.setting]: input.checked });

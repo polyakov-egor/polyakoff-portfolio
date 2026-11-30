@@ -4,6 +4,7 @@ import { GPUComputationRenderer } from './assets/vendor/three/examples/jsm/misc/
 const simulationShader = `
   uniform sampler2D uAnchors;
   uniform vec2 uImageSize;
+  uniform vec2 uImageOffset;
   uniform vec2 uCanvasSize;
   uniform vec2 uPointer;
   uniform vec2 uPointerStart;
@@ -34,8 +35,8 @@ const simulationShader = `
     vec2 uv = gl_FragCoord.xy / resolution.xy;
     vec4 anchor = texture2D(uAnchors, uv);
     vec4 state = texture2D(tState, uv);
-    vec2 position = (state.xy - .5) * uImageSize;
-    vec2 home = (anchor.xy - .5) * uImageSize;
+    vec2 position = (state.xy - .5) * uImageSize + uImageOffset;
+    vec2 home = (anchor.xy - .5) * uImageSize + uImageOffset;
     float dust = smoothstep(.49, .99, anchor.z);
     float life = fract(uLifePhase + anchor.w);
     vec2 homeDirection = home - position;
@@ -85,6 +86,7 @@ const pointVertex = `
   uniform sampler2D uAnchors;
   uniform sampler2D uPortrait;
   uniform vec2 uImageSize;
+  uniform vec2 uImageOffset;
   uniform vec2 uCanvasSize;
   uniform float uPointSize;
   uniform float uMaxPointSize;
@@ -95,7 +97,7 @@ const pointVertex = `
   void main() {
     vec4 anchor = texture2D(uAnchors, simulationUV);
     vec4 state = texture2D(uState, simulationUV);
-    vec2 point = (state.xy - .5) * uImageSize / uCanvasSize;
+    vec2 point = ((state.xy - .5) * uImageSize + uImageOffset) / uCanvasSize;
     gl_Position = vec4(2. * point.x, -2. * point.y, 0., 1.);
 
     float seed = fract(anchor.z * 134.126);
@@ -134,19 +136,32 @@ const pointFragment = `
   }
 `;
 
-function samplePortrait(image) {
+function sampleImage(image, useLuminanceMask) {
   const width = Math.min(480, image.naturalWidth);
   const height = Math.max(1, Math.round(width * image.naturalHeight / image.naturalWidth));
   const sampler = document.createElement('canvas');
   sampler.width = width;
   sampler.height = height;
   const context = sampler.getContext('2d', { willReadFrequently: true });
-  if (!context) throw new Error('Particle portrait cannot be sampled');
+  if (!context) throw new Error('Particle image cannot be sampled');
   context.drawImage(image, 0, 0, width, height);
-  const { data } = context.getImageData(0, 0, width, height);
+  const pixels = context.getImageData(0, 0, width, height);
+  const { data } = pixels;
+  const luminanceAt = index => (.2126 * data[index] + .7152 * data[index + 1] + .0722 * data[index + 2]) / 255;
+  if (useLuminanceMask) {
+    // The blurred wordmark is screen-blended, so black is transparent even in its opaque PNGs.
+    for (let index = 0; index < data.length; index += 4) {
+      const luminance = luminanceAt(index);
+      data[index + 3] *= luminance;
+      if (!data[index + 3]) continue;
+      data[index] /= luminance;
+      data[index + 1] /= luminance;
+      data[index + 2] /= luminance;
+    }
+    context.putImageData(pixels, 0, 0);
+  }
   const choices = [];
   const edges = new Float32Array(width * height * 2);
-  const luminanceAt = index => (.2126 * data[index] + .7152 * data[index + 1] + .0722 * data[index + 2]) / 255;
   for (let pixel = 0, i = 0; i < data.length; pixel++, i += 4) {
     if (data[i + 3] < 12) continue;
     const x = pixel % width;
@@ -166,7 +181,7 @@ function samplePortrait(image) {
     const weight = Math.max(1, Math.round((1 + 15 * light + 10 * detail + 4 * outline) * data[i + 3] / 255));
     for (let copy = 0; copy < weight; copy++) choices.push(pixel);
   }
-  if (!choices.length) throw new Error('Particle portrait has no visible pixels');
+  if (!choices.length) throw new Error('Particle image has no visible pixels');
   return { sampler, width, height, choices, edges };
 }
 
@@ -207,14 +222,14 @@ function bounded(value, fallback, min, max) {
   return Number.isFinite(value) ? THREE.MathUtils.clamp(value, min, max) : fallback;
 }
 
-export function createParticleRenderer({ canvas, image, width, height, settings }) {
+export function createParticleRenderer({ canvas, image, width, height, settings, imageRect }) {
   if (!image.naturalWidth || !image.naturalHeight || !(width > 0 && height > 0)) {
-    throw new Error('Particle portrait is not ready');
+    throw new Error('Particle image is not ready');
   }
 
   const count = Math.round(bounded(settings.particleCount, 160000, 1000, 500000));
   const grid = Math.ceil(Math.sqrt(count));
-  const source = samplePortrait(image);
+  const source = sampleImage(image, Boolean(imageRect));
   const contextAttributes = {
     alpha: true,
     antialias: false,
@@ -227,6 +242,7 @@ export function createParticleRenderer({ canvas, image, width, height, settings 
   if (!gl) throw new Error('Particle simulation requires WebGL 2');
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, ...contextAttributes });
   const imageSize = new THREE.Vector2();
+  const imageOffset = new THREE.Vector2();
   const canvasSize = new THREE.Vector2();
   const pointerPosition = new THREE.Vector2();
   const pointerStart = new THREE.Vector2();
@@ -239,6 +255,7 @@ export function createParticleRenderer({ canvas, image, width, height, settings 
   let pixelRatio = 1;
   let lifePhase = 0;
   let time = 0;
+  let displayedImageRect = imageRect;
 
   function dispose() {
     if (disposed) return;
@@ -252,15 +269,23 @@ export function createParticleRenderer({ canvas, image, width, height, settings 
     if (!gl.isContextLost()) renderer.forceContextLoss();
   }
 
-  function updateSize(w, h) {
+  function updateSize(w, h, rect = displayedImageRect) {
     const nextRatio = Math.min(window.devicePixelRatio || 1, bounded(settings.maxDpr, 1.25, .5, 2),
       Math.sqrt(2750000 / (w * h)));
-    if (canvasSize.x === w && canvasSize.y === h && pixelRatio === nextRatio) return false;
-    canvasSize.set(w, h);
     const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight);
-    imageSize.set(image.naturalWidth * scale, image.naturalHeight * scale);
+    const imageWidth = rect?.width ?? image.naturalWidth * scale;
+    const imageHeight = rect?.height ?? image.naturalHeight * scale;
+    const offsetX = rect ? rect.x + (imageWidth - w) / 2 : 0;
+    const offsetY = rect ? rect.y + (imageHeight - h) / 2 : 0;
+    const canvasResized = canvasSize.x !== w || canvasSize.y !== h || pixelRatio !== nextRatio;
+    const imageMoved = imageSize.x !== imageWidth || imageSize.y !== imageHeight || imageOffset.x !== offsetX || imageOffset.y !== offsetY;
+    displayedImageRect = rect;
+    if (!canvasResized && !imageMoved) return false;
+    canvasSize.set(w, h);
+    imageSize.set(imageWidth, imageHeight);
+    imageOffset.set(offsetX, offsetY);
     pixelRatio = nextRatio;
-    renderer.setDrawingBufferSize(w, h, pixelRatio);
+    if (canvasResized) renderer.setDrawingBufferSize(w, h, pixelRatio);
     return true;
   }
 
@@ -322,6 +347,7 @@ export function createParticleRenderer({ canvas, image, width, height, settings 
     const simulationUniforms = simulation.material.uniforms;
     simulationUniforms.uAnchors = { value: anchors };
     simulationUniforms.uImageSize = { value: imageSize };
+    simulationUniforms.uImageOffset = { value: imageOffset };
     simulationUniforms.uCanvasSize = { value: canvasSize };
     simulationUniforms.uPointer = { value: pointerPosition };
     simulationUniforms.uPointerStart = { value: pointerStart };
@@ -347,6 +373,7 @@ export function createParticleRenderer({ canvas, image, width, height, settings 
       uAnchors: { value: anchors },
       uPortrait: { value: portrait },
       uImageSize: { value: imageSize },
+      uImageOffset: { value: imageOffset },
       uCanvasSize: { value: canvasSize },
       uPointSize: { value: 0 },
       uMaxPointSize: { value: gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1] },
@@ -377,9 +404,9 @@ export function createParticleRenderer({ canvas, image, width, height, settings 
     count,
     render,
     redraw: draw,
-    resize(w, h) {
+    resize(w, h, rect) {
       if (!(w > 0 && h > 0)) return;
-      if (updateSize(w, h)) draw();
+      if (updateSize(w, h, rect)) draw();
     },
     dispose,
   };

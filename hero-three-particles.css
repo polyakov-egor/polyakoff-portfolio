@@ -1,9 +1,12 @@
 .scene-layer--three-particles {
-  z-index: 4;
   pointer-events: none;
 }
 
+.scene-layer--three-particles[data-particle-target="portrait"] { z-index: 4; }
+.scene-layer--three-particles[data-particle-target="wordmark"] { z-index: 1; }
+
 .hero.has-three-particle-portrait:not(.has-depth-effect) .scene-layer--portrait,
-.hero.has-three-particle-portrait.has-depth-effect .scene-layer--depth {
+.hero.has-three-particle-portrait.has-depth-effect .scene-layer--depth,
+.hero.has-three-particle-wordmark .scene-layer--wordmark {
   opacity: var(--hero-three-image-opacity, 1);
 }
