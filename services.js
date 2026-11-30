@@ -540,11 +540,12 @@ function mountServices(root) {
       // The centered card stays flat. Side and rear cards bow progressively.
       card.bend.orbit = bendCards ? limit((1 - pose.facing) / 1.5, 0, 1) : 0;
       paintCardBend(card);
-      // A rear orbit plane shows its photo, not an unrequested description.
-      const frontFacing = pose.facing > .015;
+      // The off-center planes turn away from the perspective camera before their yaw reaches 90°.
+      const viewFacing = pose.facing - pose.x * Math.sin(pose.angle * RAD) / (geometry.perspective - pose.z);
+      const frontFacing = viewFacing > .015;
       card.rotor.style.display = frontFacing ? '' : 'none';
       card.side.style.display = frontFacing ? 'none' : '';
-      card.side.firstElementChild.style.transform = pose.facing < 0 ? 'scaleX(-1)' : '';
+      card.side.firstElementChild.style.transform = viewFacing < 0 ? 'scaleX(-1)' : '';
     });
   }
   function stepOrbit(dt, damping = .78) {
