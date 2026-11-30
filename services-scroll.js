@@ -106,7 +106,7 @@
     }
   }
   function measure({width=hero.clientWidth,height=hero.clientHeight,worksStart=0,worksTravel=0,
-    worksHeadingDistance,worksRevealDistance,distance}={}){
+    worksHeadingDistance,worksRevealDistance,distance,cardScroll=false}={}){
     const viewportHeight=Math.max(1,height||1);
     const oldLayout=layout;
     const oldLocal=oldLayout&&Number.isFinite(distance)?distance-oldLayout.start:null;
@@ -131,14 +131,19 @@
     const revealLead=Number.isFinite(worksRevealDistance)?worksTravel-worksRevealDistance:viewportHeight*.25;
     const revealStart=introTravel-clamp(revealLead,0,introTravel);
     const revealEnd=introTravel+openingTravel;
+    const cardCount=cardScroll?root.querySelectorAll('[data-service-id]').length:0;
+    const orbitStart=revealEnd;
+    const orbitStep=enhanced&&cardCount>1?viewportHeight*.58:0;
+    const orbitTravel=orbitStep*Math.max(0,cardCount-1);
+    const orbitEnd=orbitStart+orbitTravel;
     const headingLead=Number.isFinite(worksHeadingDistance)?worksTravel-worksHeadingDistance:introTravel*.8;
     const headingStart=Math.min(revealStart,introTravel-clamp(headingLead,0,introTravel));
     const headingFade=Math.max(1,Math.min(viewportHeight*.29,revealStart-headingStart));
     const start=worksStart+worksTravel-introTravel;
-    const travel=enhanced?totalHeight+centeredY-viewportHeight:0;
+    const travel=enhanced?totalHeight+centeredY-viewportHeight+orbitTravel:0;
     layout={height:viewportHeight,sectionHeight,footerHeight,totalHeight,start,centeredY,
       deckTop,deckHeight,deckEntryY,introTravel,openingTravel,revealStart,revealEnd,headingStart,headingFade,travel,
-      footerWordmarkTop,footerWordmarkBlur};
+      orbitStart,orbitStep,orbitTravel,orbitEnd,cardCount,footerWordmarkTop,footerWordmarkBlur};
     let rebaseDistance=null;
     if(enhanced&&oldLayout&&Number.isFinite(oldLocal)&&oldLocal>=0&&oldLocal<=oldLayout.introTravel+oldLayout.travel+.5){
       if(oldLocal<oldLayout.revealStart){
@@ -146,14 +151,17 @@
       }else if(oldLocal<=oldLayout.revealEnd){
         const phase=(oldLocal-oldLayout.revealStart)/Math.max(1,oldLayout.revealEnd-oldLayout.revealStart);
         rebaseDistance=start+revealStart+phase*(revealEnd-revealStart);
+      }else if(oldLocal<=oldLayout.orbitEnd){
+        const phase=(oldLocal-oldLayout.orbitStart)/oldLayout.orbitTravel;
+        rebaseDistance=start+orbitStart+phase*orbitTravel;
       }else{
-        const oldReadingTravel=oldLayout.travel-oldLayout.footerHeight;
-        const readingTravel=travel-footerHeight;
-        const oldAfter=oldLocal-oldLayout.introTravel;
+        const oldReadingTravel=oldLayout.travel-oldLayout.orbitTravel-oldLayout.footerHeight;
+        const readingTravel=travel-orbitTravel-footerHeight;
+        const oldAfter=oldLocal-oldLayout.introTravel-oldLayout.orbitTravel;
         const after=oldAfter<=oldReadingTravel&&oldReadingTravel>0
           ?oldAfter/oldReadingTravel*readingTravel
           :readingTravel+clamp((oldAfter-oldReadingTravel)/Math.max(1,oldLayout.footerHeight),0,1)*footerHeight;
-        rebaseDistance=start+introTravel+after;
+        rebaseDistance=start+introTravel+orbitTravel+after;
       }
     }
     root.dataset.servicesStart=start.toFixed(3);
@@ -162,6 +170,9 @@
     root.dataset.servicesIntroTravel=introTravel.toFixed(3);
     root.dataset.servicesOpeningTravel=openingTravel.toFixed(3);
     root.dataset.servicesRevealStart=revealStart.toFixed(3);
+    root.dataset.servicesOrbitStart=orbitStart.toFixed(3);
+    root.dataset.servicesOrbitEnd=orbitEnd.toFixed(3);
+    root.dataset.servicesOrbitStep=orbitStep.toFixed(3);
     root.dataset.servicesHeadingStart=headingStart.toFixed(3);
     root.dataset.servicesHeadingFade=headingFade.toFixed(3);
     return {...layout,rebaseDistance};
@@ -175,10 +186,10 @@
       footerCardStartTime=Number.NEGATIVE_INFINITY;
       return {active:false,covered:false};
     }
-    const {height,introTravel,centeredY,deckTop,deckHeight,deckEntryY,openingTravel,revealStart,revealEnd,headingStart,headingFade}=layout;
+    const {height,introTravel,centeredY,deckTop,deckHeight,deckEntryY,openingTravel,revealStart,revealEnd,orbitEnd,headingStart,headingFade}=layout;
     const intro=distance<introTravel;
     const reveal=distance>=revealEnd?1:clamp((distance-revealStart)/Math.max(1,revealEnd-revealStart),0,1);
-    const y=clamp(centeredY-openingTravel*reveal-Math.max(0,distance-revealEnd),height-layout.totalHeight,centeredY);
+    const y=clamp(centeredY-openingTravel*reveal-Math.max(0,distance-orbitEnd),height-layout.totalHeight,centeredY);
     const active=distance>headingStart&&y+layout.sectionHeight>.5;
     const headingOpacity=smooth(clamp((distance-headingStart)/headingFade,0,1));
     const deckShift=deckEntryY*(1-reveal);

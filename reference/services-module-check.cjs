@@ -1,4 +1,4 @@
-/* Approved carousel bundle: vertical input remains native, horizontal input
+/* Four flat carousel faces with no time-driven rotation. Horizontal input
    rotates one shared scene, and the host can suspend all hidden work. */
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -93,39 +93,48 @@ function frame(){
   const jobs=[...raf.values()];raf.clear();for(const fn of jobs)fn(time);
 }
 function advance(frames){for(let index=0;index<frames;index++)frame();}
-function until(condition,message){for(let index=0;index<1800&&!condition();index++)frame();assert(condition(),message);}
 function settle(){for(let i=0;raf.size&&i<600;i++)frame();assert.equal(raf.size,0,'Spring settles without an idle RAF');}
 function event(type,props={}){const e={type,target:deck,isPrimary:true,button:0,pointerId:1,pointerType:'touch',cancelable:true,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){},stopImmediatePropagation(){},...props};deck.dispatchEvent(e);return e;}
 const phase=()=>Number(root.dataset.servicesPhase);
 const hover=type=>event(type,{pointerType:'mouse',clientX:240,clientY:210});
-until(()=>root.dataset.servicesMotion==='autoplay','A visible unpaused deck starts rotating');
-advance(30);
+settle();
 const initialPhase=phase();
-advance(30);
-const firstStep=phase()-initialPhase;
-advance(30);
-const secondStep=phase()-initialPhase-firstStep;
-assert(firstStep>0 && Math.abs(firstStep-secondStep)<.0002,'Autoplay uses steady speed between cards');
-for(const id of serviceIds.slice(1))until(()=>api.activeId===id,`Autoplay reaches ${id} in sequence`);
-until(()=>phase()>2.68&&phase()<2.74,'Autoplay crosses a card center and keeps moving');
-hover('pointerenter');settle();
-assert.equal(phase(),3,'Hover between cards aligns the closest card');
-assert.equal(api.activeId,'web-repeat');
+advance(330);
+assert.equal(phase(),initialPhase,'A visible Services deck stays still without user input');
+assert.equal(raf.size+timers.size,0,'An idle Services deck schedules no rotation');
+const selectionSources=[];
+root.addEventListener('services:change',event=>selectionSources.push(event.detail.source));
+api.setScrollPhase(.25);
+assert.equal(phase(),.25,'Vertical chapter progress paints an intermediate turn immediately');
+assert.equal(api.activeId,'web','The nearest face stays selected below halfway');
+api.setScrollPhase(.72);
+assert.equal(phase(),.72,'The intermediate pose remains tied to vertical chapter progress');
+assert.equal(api.activeId,'app','The next face becomes active beyond halfway');
+api.setScrollPhase(.1);
+assert.equal(api.activeId,'web','Reversing vertical chapter progress returns to the first face');
+assert.deepEqual(selectionSources,['scroll','scroll'],'Vertical updates distinguish themselves from manual selection');
+api.setScrollPhase(0);settle();
+for(const id of serviceIds.slice(1)){
+  api.select(id);settle();
+  assert.equal(api.activeId,id,`Manual selection reaches ${id} in sequence`);
+}
 assert.equal(counter.textContent,'4 - 4','The duplicate has its own counter position');
 assert.deepEqual(words.map(word=>word.dataset.active),['true','false','false'],'The duplicate highlights the shared web label');
+const fourthPhase=phase();
+hover('pointerenter');settle();
+hover('pointerleave');settle();
 advance(150);
-assert.equal(phase(),3,'Hover and dwell keep the aligned card still');
-assert.equal(timers.size,0,'Paused cards have no autoplay timer');
-hover('pointerleave');
-until(()=>root.dataset.servicesMotion==='autoplay'&&phase()>3,'Leaving the deck resumes rotation');
-until(()=>api.activeId==='web'&&phase()>3.5,'Autoplay wraps from the fourth card to the first');
+assert.equal(phase(),fourthPhase,'Hover and pointer exit keep the aligned card still');
+assert.equal(raf.size+timers.size,0,'Pointer exit does not schedule autoplay');
+api.select('web');settle();
+assert.equal(phase(),fourthPhase+1,'Selecting the first after the fourth takes the shortest forward turn');
 api.setVisible(false);
 const hiddenPhase=phase();
 advance(150);
-assert.equal(phase(),hiddenPhase,'The host pauses autoplay while Services is hidden');
+assert.equal(phase(),hiddenPhase,'The host stays at rest while Services is hidden');
 assert.equal(raf.size+timers.size,0,'Hidden cards do not keep scheduling work');
-api.setVisible(true);
-until(()=>root.dataset.servicesMotion==='autoplay','Autoplay resumes after the deck returns');
+api.setVisible(true);settle();
+assert.equal(phase(),hiddenPhase,'The host stays at rest when Services returns');
 reduced.matches=true;reduced.dispatchEvent({type:'change'});settle();
 const reducedPhase=phase();
 advance(150);
@@ -254,4 +263,4 @@ assert(doc.focusCalls.every(call=>call.options?.preventScroll),'All pointer and 
 assert.equal(view.listeners.get('wheel'),undefined,'The module adds no global wheel interception');
 assert.equal(deck.listeners.get('wheel'),undefined,'The module adds no deck wheel interception');
 api.destroy();assert.equal(raf.size+timers.size,0);assert.equal(view.ServicesScreens.get(root),undefined);
-console.log('Services module checks passed: four-card count and wrap, steady autoplay, hover alignment, reduced and hidden motion, square surfaces, mouse/touch halfway snap and fast flicks, release samples/cancellation, phone resize, stable focus, native vertical/text/link gestures and inert sides.');
+console.log('Services module checks passed: four-card count and wrap, vertical scrubbing, no autoplay, reduced and hidden motion, square surfaces, mouse/touch halfway snap and fast flicks, release samples/cancellation, phone resize, stable focus, native vertical/text/link gestures and inert sides.');

@@ -14,6 +14,7 @@
   const logo = hero.querySelector('[data-return-hero]');
   const navigationItems = hero.querySelectorAll(':scope > .hero__footer :is(.glass-button, .music-control, .language-control)');
   const worksTitle = document.querySelector('.works__title');
+  const servicesRoot = document.querySelector('[data-services]');
   const inkTargets = [logo, ...navigationItems, worksTitle].filter(Boolean);
   const cursor = document.querySelector('.custom-cursor');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -22,6 +23,8 @@
   const phraseFadeDuration = 160;
   const blindsCatchUpMs = 650;
   const bandCount = 5;
+  const orbitIdleMs = 125;
+  const orbitSnapMs = 270;
   const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' ']);
   const clamp = value => Math.min(1, Math.max(0, value));
   const smooth = value => {
@@ -45,6 +48,10 @@
   let lastInputTime = -Infinity;
   let wheelIntent = 0;
   let touchActive = false;
+  let orbitSnap = null;
+  let orbitMovedAt = 0;
+  let orbitScrollDistance = 0;
+  let paintedOrbitPhase = null;
 
   // Preserve the source text, spaces and responsive breaks while revealing words.
   function prepareStatementWords(statement) {
@@ -138,6 +145,7 @@
     const services = window.ServicesScrollChapter?.measure({
       width, height, worksStart, worksTravel, distance: rebase && old ? distance : undefined,
       worksHeadingDistance: works?.servicesHeadingDistance, worksRevealDistance: works?.servicesRevealDistance,
+      cardScroll: true,
     });
     const heroTop = hero.getBoundingClientRect().top;
     geometry = {
@@ -149,6 +157,12 @@
         return { element, y: clamp(center / height) };
       }),
       servicesStart: services?.start ?? Infinity,
+      servicesOrbit: services?.orbitTravel > 0 ? {
+        start: services.start + services.orbitStart,
+        end: services.start + services.orbitEnd,
+        step: services.orbitStep,
+        lastIndex: services.cardCount - 1,
+      } : null,
     };
     hero.dataset.aboutFirst = first.toFixed(2);
     hero.dataset.aboutSecond = second.toFixed(2);
@@ -165,9 +179,67 @@
       if (Math.abs(landing - distance) > 1) jump(landing);
     }
     lastDistance = landing;
+    orbitSnap = null;
+    orbitScrollDistance = landing;
+    orbitMovedAt = performance.now();
+    paintedOrbitPhase = null;
     if (!swap) activeStatement = Number(landing >= second - 1);
     lastTime = 0;
     schedule();
+  }
+
+  function orbitStop(distance, orbit) {
+    const index = Math.round((distance - orbit.start) / orbit.step);
+    return orbit.start + Math.max(0, Math.min(index, orbit.lastIndex)) * orbit.step;
+  }
+
+  function orbitNeedsSnap(distance, orbit) {
+    return orbit && distance > orbit.start + 1 && distance < orbit.end - 1 &&
+      Math.abs(orbitStop(distance, orbit) - distance) > 1;
+  }
+
+  function orbitGestureActive() {
+    return touchActive || servicesRoot?.classList.contains('is-dragging');
+  }
+
+  function resolveOrbitDistance(requested, now, smoothedInput) {
+    const orbit = geometry.servicesOrbit;
+    if (!orbit) return requested;
+    if (orbitSnap) {
+      // Move the scroll coordinate with the cube so the next gesture starts on the same face.
+      const phase = progress(now, orbitSnap.started, orbitSnap.started + orbitSnapMs);
+      const distance = orbitSnap.from + (orbitSnap.to - orbitSnap.from) * smooth(phase);
+      jump(distance);
+      orbitScrollDistance = distance;
+      if (phase === 1) orbitSnap = null;
+      return distance;
+    }
+    if (Math.abs(requested - orbitScrollDistance) > .5) {
+      orbitScrollDistance = requested;
+      orbitMovedAt = now;
+    }
+    if (!orbitGestureActive() && !smoothedInput && now - orbitMovedAt >= orbitIdleMs && orbitNeedsSnap(requested, orbit)) {
+      orbitSnap = { from: requested, to: orbitStop(requested, orbit), started: now };
+    }
+    return requested;
+  }
+
+  function paintServicesOrbit(distance, orbit) {
+    if (!orbit || !servicesRoot) return;
+    const controller = window.ServicesScreens?.get(servicesRoot);
+    if (!controller) return;
+    const snapped = orbitStop(distance, orbit);
+    const phase = Math.abs(distance - snapped) <= 1 ? Math.round((snapped - orbit.start) / orbit.step) :
+      clamp((distance - orbit.start) / (orbit.end - orbit.start)) * orbit.lastIndex;
+    if (phase === paintedOrbitPhase) return;
+    paintedOrbitPhase = phase;
+    controller.setScrollPhase(phase);
+  }
+
+  function interruptOrbitSnap() {
+    if (!orbitSnap) return;
+    orbitSnap = null;
+    orbitMovedAt = performance.now();
   }
 
   function startAboutSwap(target, now) {
@@ -380,13 +452,15 @@
       return;
     }
 
-    const resolved = resolveDistance(requested, now, smoothedInput);
+    const resolved = resolveOrbitDistance(resolveDistance(requested, now, smoothedInput), now, smoothedInput);
     // Lenis already smooths wheel deltas. A short, local interpolation keeps
     // native touch and keyboard scrolling smooth without a competing wheel RAF.
     const elapsed = lastTime ? Math.max(0, now - lastTime) : 16;
     lastTime = now;
     const native = !window.SiteSmoothScroll?.usesSmoothedScroll();
-    const easeNative = native && !swap && resolved !== geometry.first && resolved !== geometry.second;
+    const orbit = geometry.servicesOrbit;
+    const acrossOrbit = orbit && resolved >= orbit.start - 1 && resolved <= orbit.end + 1;
+    const easeNative = native && !acrossOrbit && !swap && resolved !== geometry.first && resolved !== geometry.second;
     const difference = resolved - lastDistance;
     const distance = easeNative && Math.abs(difference) > .5
       ? lastDistance + difference * (1 - Math.exp(-Math.max(1, Math.min(45, elapsed)) / 48))
@@ -396,8 +470,10 @@
     const blindsMoving = paintBackdrop(distance, elapsed);
     const entryProgress = progress(distance, geometry.second, worksStart);
     const services = window.ServicesScrollChapter?.update(distance - servicesStart, { now });
+    paintServicesOrbit(distance, orbit);
     window.WorksScrollChapter?.update(distance - worksStart, { entryProgress, titleReady: distance >= geometry.worksHandoff, now });
-    if (swap || blindsMoving || Math.abs(distance - resolved) > .5 || services?.footerAnimating ||
+    if (swap || orbitSnap || (!orbitGestureActive() && orbitNeedsSnap(resolved, orbit)) ||
+      blindsMoving || Math.abs(distance - resolved) > .5 || services?.footerAnimating ||
       window.WorksGallery?.isAnimating?.() || window.SiteSmoothScroll?.isAnimating()) schedule();
     else lastTime = 0;
   }
@@ -413,6 +489,7 @@
     const now = performance.now();
     const intent = window.SiteWheelIntent.sample(event, now, geometry.height);
     if (!intent) return;
+    interruptOrbitSnap();
     const { direction } = intent;
     if (intent.id !== wheelIntent) {
       wheelIntent = intent.id;
@@ -438,9 +515,11 @@
     if (event.defaultPrevented || !scrollKeys.has(event.key) ||
       event.target?.closest?.('button, input, textarea, select, [contenteditable="true"]')) return;
     if (!event.repeat) gesture++;
+    interruptOrbitSnap();
     lastInputTime = performance.now();
   });
   window.addEventListener('touchstart', () => {
+    interruptOrbitSnap();
     gesture++;
     touchActive = true;
     lastInputTime = performance.now();
@@ -449,8 +528,24 @@
     window.addEventListener(type, () => {
       touchActive = false;
       lastInputTime = performance.now();
+      orbitMovedAt = lastInputTime;
+      schedule();
     }, { passive: true });
   }
+  window.addEventListener('pointerdown', interruptOrbitSnap, { passive: true });
+  for (const type of ['pointerup', 'pointercancel']) {
+    servicesRoot?.addEventListener(type, schedule, { passive: true });
+  }
+  servicesRoot?.addEventListener('services:change', event => {
+    const orbit = geometry?.servicesOrbit;
+    const distance = window.scrollY - storyTop;
+    if (!orbit || event.detail?.source !== 'manual' || distance < orbit.start - 1 || distance > orbit.end + 1) return;
+    interruptOrbitSnap();
+    // A click or horizontal swipe already owns the card's spring.
+    paintedOrbitPhase = event.detail.index;
+    jump(orbit.start + event.detail.index * orbit.step);
+    schedule();
+  });
   window.addEventListener('pageshow', () => {
     paintedBlinds = null;
     measure(false);

@@ -4,12 +4,10 @@
 "use strict";
 /* services-orbit.js */
 /**
- * Card centers orbit one vertical cylinder and each card is tangent to it.
+ * The four service cards are the upright faces of a square prism.
  * Coordinates are relative to the deck center. CSS perspective must use the
  * same distance and a center/center origin.
  */
-const AUTOPLAY_SECONDS_PER_CARD = 4;
-const AUTOPLAY_RESUME_DELAY = 1000;
 const RAD = Math.PI / 180;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -31,8 +29,9 @@ function createOrbitGeometry({
   // Keep the camera close enough for side panels to visibly recede at every size.
   const p = w * 1.2;
   const outer = Math.min(positive(deckWidth, 'deckWidth') / 2, p * .8);
-  // Fit the lateral card's near edge to the deck after perspective projection.
-  const radius = outer * (p - w / 2) / (p - outer);
+  const fittedRadius = outer * (p - w / 2) / (p - outer);
+  // Leave a visible vertical seam where two 90-degree faces meet.
+  const radius = cardCount === 4 ? Math.min(fittedRadius, w * .59) : fittedRadius;
 
   return Object.freeze({
     width: w,
@@ -87,10 +86,6 @@ function projectOrbitCorners(geometry, pose) {
 /* services-tilt.js */
 /* Hover/flip physics adapted from the supplied React Bits TiltedCard.
    The services owner supplies the animation clock and owns selection/ARIA. */
-function paintCardBend({ bend }) {
-  window.HeroPlaneBend?.setCard(bend.surfaces, Math.max(bend.orbit, bend.flip));
-}
-
 function createServicesTilt({ root, deck, cards, wake, signal }) {
   if (!root || !deck || !Array.isArray(cards)) throw new TypeError('Services tilt needs a root, deck and cards.');
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -179,11 +174,6 @@ function createServicesTilt({ root, deck, cards, wake, signal }) {
     const scale = 1 + .05 * s.lift - .02 * s.press;
     item.hover.style.transform = `rotateX(${s.rx.toFixed(3)}deg) rotateY(${s.ry.toFixed(3)}deg) scale(${scale.toFixed(4)})`;
     item.rotor.style.transform = `rotateY(${s.flip.toFixed(3)}deg)`;
-    const flipBend = context.reducedMotion ? 0 : .52 * Math.abs(Math.sin(s.flip * RAD));
-    if (item.bend.flip !== flipBend) {
-      item.bend.flip = flipBend;
-      paintCardBend(item);
-    }
     item.hover.style.setProperty('--services-px', px.toFixed(4));
     item.hover.style.setProperty('--services-py', py.toFixed(4));
     item.hover.style.setProperty('--services-glare-x', `${(50 + s.ry / 12 * 46).toFixed(2)}%`);
@@ -345,7 +335,6 @@ function mountServices(root) {
   const originalTransforms = cards.map(card => card.element.style.transform);
   const originalPerspective = deck.style.perspective;
   const decorations = [];
-  for (const card of cards) card.bend = { surfaces: [card.front, card.back, card.side], orbit: 0, flip: 0 };
   for (const card of cards) for (const face of [card.front, card.back]) {
     for (const kind of ['glare', 'rim', 'edge']) {
       const layer = owner.createElement('span');
@@ -363,35 +352,12 @@ function mountServices(root) {
   let index = Math.max(0, cards.findIndex(card => card.element.dataset.position === 'active'));
   let flipped = false, destroyed = false, visible = false;
   let inViewport = false, chapterVisible = true;
-  let hovered = false, autoplay = false, centering = false;
-  let resumeAt = 0, resumeTimer = 0;
   let frame = 0, lastFrame = 0, pointer = null, suppressClickUntil = 0, pendingFocus = false;
   let geometry = null, lastPaintedPhase = NaN;
   const orbit = { value: index, velocity: 0, target: index };
 
   function wake() {
     if (!destroyed && !frame && visible && !owner.hidden) frame = view.requestAnimationFrame(tick);
-  }
-
-  function clearResumeTimer() {
-    if (!resumeTimer) return;
-    view.clearTimeout(resumeTimer);
-    resumeTimer = 0;
-  }
-  function deferAutoplay() {
-    resumeAt = performance.now() + AUTOPLAY_RESUME_DELAY;
-    clearResumeTimer();
-    wake();
-  }
-  function canAutoplay() {
-    return !reduced.matches && !hovered && !pointer && !flipped && !deck.contains(owner.activeElement);
-  }
-  function scheduleAutoplay(now) {
-    if (resumeTimer) return;
-    resumeTimer = view.setTimeout(() => {
-      resumeTimer = 0;
-      wake();
-    }, Math.max(0, resumeAt - now));
   }
 
   const tilt = createServicesTilt({ root, deck, cards, wake, signal });
@@ -422,10 +388,10 @@ function mountServices(root) {
     });
   }
 
-  function announceSelection(previous, automatic = false) {
+  function announceSelection(previous, source) {
     if (index === previous) return;
-    if (!automatic && status) status.textContent = `${cards[index].title}, ${index + 1} of ${cardCount}`;
-    emit('services:change', { id: cards[index].id, index });
+    if (status) status.textContent = `${cards[index].title}, ${index + 1} of ${cardCount}`;
+    emit('services:change', { id: cards[index].id, index, source });
   }
 
   function setFlipped(value, moveFocus = false) {
@@ -442,11 +408,11 @@ function mountServices(root) {
     renderState();
     if (transfer) focus(next ? active.close : active.open);
     emit('services:flip', { id: active.id, flipped });
-    deferAutoplay();
+    wake();
     return true;
   }
 
-  function targetPhase(destination, moveFocus = false) {
+  function targetPhase(destination, moveFocus = false, source = 'manual') {
     const previous = index;
     const next = wrap(destination);
     const old = cards[index];
@@ -458,13 +424,11 @@ function mountServices(root) {
       emit('services:flip', { id: old.id, flipped: false });
     }
     index = next;
-    autoplay = false;
-    centering = false;
     orbit.target = destination;
     if (reduced.matches) { orbit.value = destination; orbit.velocity = 0; }
     renderState();
-    announceSelection(previous);
-    deferAutoplay();
+    announceSelection(previous, source);
+    wake();
     return next !== previous;
   }
   function select(value, moveFocus = false) {
@@ -476,21 +440,26 @@ function mountServices(root) {
     return targetPhase(nearest, moveFocus);
   }
 
-  let paintedBends = false;
+  function setScrollPhase(value) {
+    if (destroyed || !Number.isFinite(value) || pointer?.intent === 'horizontal') return;
+    const phase = value + Math.round((orbit.value - value) / cardCount) * cardCount;
+    const nearest = Math.round(phase);
+    if (wrap(nearest) !== index) targetPhase(nearest, false, 'scroll');
+    else if (flipped && Math.abs(orbit.value - phase) > .001) setFlipped(false);
+    orbit.value = orbit.target = phase;
+    orbit.velocity = 0;
+    paintOrbit();
+    wake();
+  }
+
   function paintOrbit(force = false) {
-    const bendCards = visible && !reduced.matches;
-    if (!geometry || (!force && orbit.value === lastPaintedPhase && bendCards === paintedBends)) return;
+    if (!geometry || (!force && orbit.value === lastPaintedPhase)) return;
     lastPaintedPhase = orbit.value;
-    paintedBends = bendCards;
     root.dataset.servicesPhase = orbit.value.toFixed(5);
     cards.forEach((card, cardIndex) => {
       const pose = orbitPose(geometry, cardIndex, orbit.value);
       card.element.style.transform = `translate3d(calc(-50% + ${pose.x.toFixed(4)}px),0,${pose.z.toFixed(4)}px) rotateY(${pose.yaw.toFixed(4)}deg)`;
       card.element.dataset.orbitAngle = pose.angle.toFixed(3);
-      // Keep the cylindrical arc visible at center and deepen it toward the sides.
-      const faceOn = Math.max(0, pose.facing);
-      card.bend.orbit = bendCards ? 1 - .66 * faceOn ** 2 : 0;
-      paintCardBend(card);
       // The off-center planes turn away from the perspective camera before their yaw reaches 90°.
       const viewFacing = pose.facing - pose.x * pose.sin / (geometry.perspective - pose.z);
       const frontFacing = viewFacing > .015;
@@ -499,11 +468,11 @@ function mountServices(root) {
       card.side.firstElementChild.style.transform = viewFacing < 0 ? 'scaleX(-1)' : '';
     });
   }
-  function stepOrbit(dt, damping = .78) {
+  function stepOrbit(dt) {
     if (orbit.value === orbit.target && orbit.velocity === 0) return false;
     const count = Math.max(1, Math.ceil(dt * 240)), h = dt / count;
     for (let step = 0; step < count; step++) {
-      orbit.velocity += (18 * 18 * (orbit.target - orbit.value) - 2 * damping * 18 * orbit.velocity) * h;
+      orbit.velocity += (18 * 18 * (orbit.target - orbit.value) - 2 * .78 * 18 * orbit.velocity) * h;
       orbit.value += orbit.velocity * h;
     }
     if (Math.abs(orbit.value - orbit.target) < .00002 && Math.abs(orbit.velocity) < .0002) {
@@ -512,52 +481,25 @@ function mountServices(root) {
     return true;
   }
 
-  function advanceAutoplay(dt) {
-    const speed = 1 / AUTOPLAY_SECONDS_PER_CARD;
-    // Ramp up only when resuming. The rest of the orbit runs at a constant speed.
-    orbit.velocity = Math.min(speed, orbit.velocity + speed * dt / .24);
-    orbit.value += orbit.velocity * dt;
-    orbit.target = Math.round(orbit.value);
-    const next = wrap(orbit.target);
-    if (next === index) return;
-    const previous = index;
-    index = next;
-    renderState();
-    announceSelection(previous, true);
-  }
-
   function tick(now) {
     frame = 0;
     if (destroyed || !visible || owner.hidden) { lastFrame = 0; return; }
-    const elapsed = Math.max(0, lastFrame ? (now - lastFrame) / 1000 : 1 / 60);
-    const dt = Math.min(elapsed, .05);
+    const dt = limit(lastFrame ? (now - lastFrame) / 1000 : 1 / 60, 0, .05);
     lastFrame = now;
     const dragging = pointer?.intent === 'horizontal';
-    const eligible = canAutoplay();
-    const advancing = eligible && (autoplay ||
-      (orbit.value === orbit.target && orbit.velocity === 0 && now >= resumeAt));
-    if (autoplay && !advancing) centering = true;
-    autoplay = advancing;
     let turning = false;
     if (reduced.matches) { orbit.value = orbit.target; orbit.velocity = 0; }
-    else if (autoplay) advanceAutoplay(Math.min(elapsed, .25));
-    else if (!pointer) {
-      turning = stepOrbit(dt, centering ? 1 : .78);
-      if (!turning) centering = false;
-    }
+    else if (!pointer) turning = stepOrbit(dt);
     paintOrbit();
-    const aligned = !autoplay && Math.abs(orbit.value - orbit.target) < .005 && Math.abs(orbit.velocity) < .04;
+    const aligned = Math.abs(orbit.value - Math.round(orbit.target)) < .005 && Math.abs(orbit.velocity) < .04;
     const tilting = tilt.update(dt, { activeIndex: index, enabled: !dragging && aligned, dragging, reducedMotion: reduced.matches });
-    root.dataset.servicesMotion = dragging ? 'dragging' : autoplay ? 'autoplay' : turning ? 'rotating' : tilting ? 'tilting' : 'idle';
+    root.dataset.servicesMotion = dragging ? 'dragging' : turning ? 'rotating' : tilting ? 'tilting' : 'idle';
     if (pendingFocus && aligned && owner.activeElement === deck) {
       focus(flipped ? cards[index].close : cards[index].open);
       pendingFocus = false;
     }
-    if (autoplay || turning || tilting) wake();
-    else {
-      lastFrame = 0;
-      if (eligible) scheduleAutoplay(now);
-    }
+    if (turning || tilting) wake();
+    else lastFrame = 0;
   }
   function measure() {
     const width = cards[0].element.offsetWidth, height = cards[0].element.offsetHeight;
@@ -586,7 +528,7 @@ function mountServices(root) {
       orbit.target = gesture.startTarget;
       orbit.velocity = 0;
     }
-    deferAutoplay();
+    wake();
   }
   function keepPointerFocusStable() {
     // A focused child follows a moving 3D face in some browsers. Pointer
@@ -595,25 +537,6 @@ function mountServices(root) {
     pendingFocus = false;
     if (owner.activeElement !== deck && deck.contains(owner.activeElement)) focus(deck);
   }
-  const hoverPointer = event => event.pointerType === 'mouse' || event.pointerType === 'pen';
-  deck.addEventListener('pointerenter', event => {
-    if (!hoverPointer(event)) return;
-    hovered = true;
-    clearResumeTimer();
-    wake();
-  }, { signal });
-  deck.addEventListener('pointerleave', event => {
-    if (!hoverPointer(event)) return;
-    hovered = false;
-    deferAutoplay();
-  }, { signal });
-  deck.addEventListener('focusin', () => {
-    clearResumeTimer();
-    wake();
-  }, { signal });
-  deck.addEventListener('focusout', event => {
-    if (!deck.contains(event.relatedTarget)) deferAutoplay();
-  }, { signal });
   deck.addEventListener('mousedown', event => {
     if (event.button != null && event.button !== 0) return;
     const target = event.target instanceof Element ? event.target : null;
@@ -640,7 +563,6 @@ function mountServices(root) {
       pixelsPerStep: Math.max(160, geometry.width * .75),
       selectable,
     };
-    clearResumeTimer();
     wake();
   }, { signal });
   deck.addEventListener('pointermove', event => {
@@ -672,7 +594,7 @@ function mountServices(root) {
     const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
     if (Math.hypot(dx, dy) > 6) gesture.moved = true;
     if (gesture.moved) suppressClickUntil = performance.now() + 500;
-    if (gesture.intent !== 'horizontal') { deferAutoplay(); return; }
+    if (gesture.intent !== 'horizontal') { wake(); return; }
     const releaseTime = performance.now();
     const elapsed = Math.max(8, releaseTime - gesture.lastTime) / 1000;
     const finalMovement = event.clientX - gesture.lastX;
@@ -773,11 +695,8 @@ function mountServices(root) {
     const next = inViewport && chapterVisible;
     if (next === visible) return;
     visible = next;
-    if (visible) deferAutoplay();
-    else {
-      hovered = false;
-      pauseInput();
-    }
+    if (visible) wake();
+    else pauseInput();
   }
   const intersectionObserver = new IntersectionObserver(entries => {
     inViewport = entries.some(entry => entry.isIntersecting);
@@ -786,25 +705,23 @@ function mountServices(root) {
   intersectionObserver.observe(root);
   owner.addEventListener('visibilitychange', () => {
     if (owner.hidden) pauseInput();
-    else deferAutoplay();
+    else wake();
   }, { signal });
   function pauseInput() {
     cancelPointer();
-    clearResumeTimer();
-    if (autoplay) centering = true;
-    autoplay = false;
     tilt.update(0, { activeIndex: index, enabled: false, dragging: false, reducedMotion: reduced.matches });
     if (frame) view.cancelAnimationFrame(frame);
     frame = 0; lastFrame = 0;
     root.dataset.servicesMotion = 'paused';
   }
   view.addEventListener('blur', () => { cancelPointer(); tilt.update(0, { enabled: false, dragging: false }); wake(); }, { signal });
-  reduced.addEventListener('change', () => { cancelPointer(); deferAutoplay(); }, { signal });
+  reduced.addEventListener('change', () => { cancelPointer(); wake(); }, { signal });
   renderState();
   measure();
 
   const api = Object.freeze({
     select(value) { return select(value); },
+    setScrollPhase,
     flip(value) { return setFlipped(value); },
     // A tall panel can intersect the viewport behind another pinned chapter.
     // The scroll owner explicitly releases its input and animation work there.
@@ -814,11 +731,9 @@ function mountServices(root) {
       if (destroyed) return;
       clearPointer(); destroyed = true;
       if (frame) view.cancelAnimationFrame(frame);
-      clearResumeTimer();
       controller.abort(); tilt.destroy();
       resizeObserver.disconnect(); intersectionObserver.disconnect();
       cards.forEach((card, cardIndex) => {
-        window.HeroPlaneBend?.setCard(card.bend.surfaces, 0);
         card.element.style.transform = originalTransforms[cardIndex];
         card.rotor.style.display = ''; card.side.style.display = '';
         card.side.firstElementChild.style.transform = '';
