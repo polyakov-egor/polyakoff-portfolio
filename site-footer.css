@@ -101,25 +101,38 @@
   width: min(var(--footer-card-width), calc(100% - 2 * var(--footer-inset)));
   padding: var(--footer-card-padding);
   border-radius: var(--footer-card-radius);
-  background: linear-gradient(150deg, rgb(255 255 255 / .15), rgb(255 255 255 / .06) 55%, rgb(255 255 255 / .10)), rgb(20 23 26 / .24);
-  -webkit-backdrop-filter: blur(19px) saturate(1.15);
-  backdrop-filter: blur(19px) saturate(1.15);
-  box-shadow: inset 0 1px 1px rgb(255 255 255 / .22), inset 0 -1px 1px rgb(255 255 255 / .12),
-    inset 0 0 14px rgb(255 255 255 / .08), 0 12px 32px rgb(0 0 0 / .16);
+  background: linear-gradient(145deg, rgb(255 255 255 / .12), transparent 48%, rgb(255 255 255 / .055)), rgb(14 13 16 / .20);
+  -webkit-backdrop-filter: blur(12px) saturate(1.22) brightness(1.05);
+  backdrop-filter: blur(12px) saturate(1.22) brightness(1.05);
+  box-shadow: inset 0 0 2px 1px rgb(255 255 255 / .13), inset 0 0 14px rgb(255 255 255 / .12),
+    0 12px 32px rgb(0 0 0 / .20);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .site-footer__card--refractive {
-    backdrop-filter: blur(19px) url(#footer-glass-refraction) saturate(1.15);
-  }
+.site-footer__card--refractive {
+  background-color: rgb(14 13 16 / .13);
+  backdrop-filter: blur(1.75px) url(#footer-glass-refraction) saturate(1.20) brightness(1.06);
+}
+
+.site-footer__card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1.5px;
+  border-radius: inherit;
+  corner-shape: inherit;
+  background: linear-gradient(150deg, rgb(255 255 255 / .48), rgb(255 255 255 / .08) 46%,
+    rgb(255 255 255 / .05) 63%, rgb(255 255 255 / .28));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
 }
 
 .site-footer-is-shared .site-footer__card {
-  transform-origin: 50% 0%;
-  transform: translate3d(-50%, var(--site-footer-card-shift, 0px), 0)
-    perspective(600px) translateY(calc(40px * var(--site-footer-card-offset, 1)))
-    rotateX(calc(-20deg * var(--site-footer-card-offset, 1)))
-    scale(calc(1 - .1 * var(--site-footer-card-offset, 1)));
+  translate: -50% calc(var(--site-footer-card-anchor, 0px) - var(--site-footer-scroll-y, 100svh));
+  transform: rotateX(calc(-14deg * var(--site-footer-card-offset, 1)))
+    scale(calc(1 - .055 * var(--site-footer-card-offset, 1)));
   opacity: var(--site-footer-card-opacity, 0);
 }
 

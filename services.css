@@ -10,7 +10,7 @@
   --services-side-height: 300px;
   --services-side-offset: 174.5px;
   --services-side-top: 60px;
-  --services-radius: 0px;
+  --services-radius: 17% / 14%;
   --services-card-padding: 32px;
   --services-card-padding-x: 32px;
   --services-caption-shade: .7;
@@ -50,6 +50,8 @@
 .services-card { position: absolute; left: 50%; top: 0; width: var(--services-card-width); height: var(--services-card-height); transform: translateX(-50%); transform-style: preserve-3d; transition: none; }
 .services-card[data-position="active"] { cursor: pointer; }
 .services-card__hover, .services-card__rotator { position: absolute; inset: 0; transform-style: preserve-3d; transition: none; }
+.services-card__face, .services-card__side, .services-card__shadow, .services-card__select { corner-shape: squircle; }
+.services-card__open, .services-card__rim, .services-card__edge { corner-shape: inherit; }
 .services-card__face, .services-card__side { position: absolute; inset: 0; border-radius: var(--services-radius); overflow: hidden; }
 .services-card__face { backface-visibility: hidden; -webkit-backface-visibility: hidden; isolation: isolate; }
 .services-card__side { pointer-events: none; backface-visibility: visible; }
@@ -91,7 +93,7 @@
 .services-card__glare { position: absolute; inset: 0; z-index: 5; pointer-events: none; mix-blend-mode: screen; background: radial-gradient(farthest-corner circle at var(--services-glare-x,50%) var(--services-glare-y,50%),rgb(255 255 255 / calc(var(--services-glare,0) * .34)) 0%,rgb(255 255 255 / calc(var(--services-glare,0) * .331)) 9%,rgb(255 255 255 / calc(var(--services-glare,0) * .285)) 18%,rgb(255 255 255 / calc(var(--services-glare,0) * .202)) 27%,rgb(255 255 255 / calc(var(--services-glare,0) * .108)) 36%,rgb(255 255 255 / calc(var(--services-glare,0) * .035)) 45%,transparent 60%); }
 .services-card__rim { position: absolute; inset: 0; z-index: 6; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08),inset 0 1px 0 rgb(255 255 255 / .12); pointer-events: none; }
 .services-card__edge { position: absolute; inset: 0; z-index: 7; padding: 1px; border-radius: inherit; pointer-events: none; background: radial-gradient(farthest-side circle at var(--services-glare-x,50%) var(--services-glare-y,50%),rgb(255 255 255 / calc(var(--services-glare,0) * .85)),rgb(255 255 255 / calc(var(--services-glare,0) * .71)) 18%,rgb(255 255 255 / calc(var(--services-glare,0) * .43)) 36%,rgb(255 255 255 / calc(var(--services-glare,0) * .16)) 54%,transparent 85%); -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0); }
-.services__approach { display: flex; flex-direction: column; align-items: center; gap: 31px; width: 264px; margin-top: 180px; text-align: center; text-transform: uppercase; }
+.services__approach { display: flex; flex-direction: column; align-items: center; gap: 31px; width: 264px; margin-top: 360px; text-align: center; text-transform: uppercase; }
 .services__approach-icon { display: block; width: 16px; height: 16px; }
 .services__approach p { font: inherit; line-height: 1; }
 .services__sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -105,12 +107,12 @@
   .services__layout { min-height: max(1172px,100svh); padding-top: 60px; padding-bottom: 200px; }
   .services__heading { margin-top: 48px !important; }
   .services__deck { margin-top: 90px; }
-  .services__approach { margin-top: 160px; }
+  .services__approach { margin-top: 320px; }
 }
 @media (min-width: 600px) and (max-width: 1023px) {
   .services__layout { min-height: max(1205px,100svh); padding-top: 90px; padding-bottom: 223px; }
   .services__deck { margin-top: 90px; }
-  .services__approach { margin-top: 140px; }
+  .services__approach { margin-top: 280px; }
   .services-card__labels :is(h2,h3) { font-size: 14px; }
 }
 @media (max-width: 599px) {
@@ -120,7 +122,7 @@
   .services__background { top: 0; transform: translateX(-50%); }
   .services__heading { margin-top: 40px !important; }
   .services__deck { margin-top: 80px; }
-  .services__approach { margin-top: 140px; }
+  .services__approach { margin-top: 280px; }
   .services-card__labels :is(h2,h3) { font-size: 12px; }
   .services-card__back { padding: 24px 28px; }
   .services-card__description { padding: 12px 0; }

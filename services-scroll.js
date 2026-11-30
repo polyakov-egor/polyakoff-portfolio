@@ -22,9 +22,10 @@
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
   const smooth=value=>value*value*(3-2*value);
-  const footerCardTrigger=.6,footerCardDelay=110,footerCardDuration=1300,footerCardFadeDuration=585;
+  const footerCardDuration=780;
+  const footerCardReveal=.8;
   let layout=null,enhanced=false,visibility=null,deckVisibility=null,footerVisibility=null,footerY=null;
-  let footerCardStartTime=null,footerCardPhase=null;
+  let footerCardTime=null,footerCardPhase=0,footerCardTarget=0;
 
   if(footerWordmarkImage){
     window.ChapterAssets?.register('services',()=>{
@@ -56,17 +57,25 @@
     footer.setAttribute('aria-hidden',String(!visible));
   }
   function updateFooterCard(top,now){
-    // The Winline office reveal runs once, even if the user scrolls back while it plays.
-    if(footerCardStartTime===null&&top<=layout.height*footerCardTrigger)footerCardStartTime=now+footerCardDelay;
-    const elapsed=footerCardStartTime===null?0:Math.max(0,now-footerCardStartTime);
-    const phase=clamp(elapsed/footerCardDuration,0,1);
+    // Allow one pixel of hysteresis around the trigger as scroll positions round.
+    const triggerTop=layout.height*(1-footerCardReveal);
+    const hysteresis=footerCardTarget?1:0;
+    const target=Number(top<=triggerTop+hysteresis);
+    if(target!==footerCardTarget){
+      footerCardTarget=target;
+      footerCard.inert=!target;
+    }
+    const elapsed=footerCardTime===null?0:Math.max(0,now-footerCardTime);
+    const phase=clamp(footerCardPhase+(target?1:-1)*elapsed/footerCardDuration,0,1);
     if(phase!==footerCardPhase){
-      const opacity=1-(1-clamp(elapsed/footerCardFadeDuration,0,1))**5;
-      footer.style.setProperty('--site-footer-card-offset',((1-phase)**5).toFixed(4));
-      footer.style.setProperty('--site-footer-card-opacity',opacity.toFixed(4));
+      const pose=smooth(phase);
+      footer.style.setProperty('--site-footer-card-offset',(1-pose).toFixed(4));
+      footer.style.setProperty('--site-footer-card-opacity',pose.toFixed(4));
       footerCardPhase=phase;
     }
-    return footerCardStartTime!==null&&phase<1;
+    const animating=phase!==target;
+    footerCardTime=animating?now:null;
+    return animating;
   }
   function setEnhanced(enabled){
     if(enhanced===enabled)return;
@@ -77,6 +86,7 @@
       hero.append(root);
       if(footer)hero.append(footer);
       if(footerBackground)backdrop?.append(footerBackground);
+      if(footerCard)footerCard.inert=true;
     }
     else {
       originalParent?.append(root);
@@ -88,7 +98,7 @@
       root.style.removeProperty('--services-glow-progress');
       root.classList.remove('services-is-visible','services-is-intro','services-glow-settled');
       footer?.style.removeProperty('--site-footer-scroll-y');
-      footer?.style.removeProperty('--site-footer-card-shift');
+      footer?.style.removeProperty('--site-footer-card-anchor');
       footer?.style.removeProperty('--site-footer-card-offset');
       footer?.style.removeProperty('--site-footer-card-opacity');
       footer?.style.removeProperty('--site-footer-wordmark-opacity');
@@ -102,7 +112,10 @@
       if(works)works.inert=false;
       setVisible(true);
       setFooterVisible(true);
-      footerCardPhase=null;
+      if(footerCard)footerCard.inert=false;
+      footerCardTime=null;
+      footerCardPhase=0;
+      footerCardTarget=0;
     }
   }
   function measure({width=hero.clientWidth,height=hero.clientHeight,worksStart=0,worksTravel=0,
@@ -115,6 +128,7 @@
     // Read only during layout, never during the shared scroll clock.
     const sectionHeight=measureHeight(root,viewportHeight);
     const footerHeight=measureHeight(footer,viewportHeight);
+    if(enhanced)footer?.style.setProperty('--site-footer-card-anchor',`${viewportHeight-footerHeight}px`);
     const footerWordmarkTop=footerWordmark?.offsetTop||0;
     const footerWordmarkBlur=clamp(width*.03,24,42);
     const totalHeight=sectionHeight+footerHeight;
@@ -182,8 +196,7 @@
     if(!enhanced||reducedMotion){
       setVisible(true);
       setFooterVisible(true);
-      // Like Winline, disabling motion reveals the card for this visit.
-      footerCardStartTime=Number.NEGATIVE_INFINITY;
+      if(footerCard)footerCard.inert=false;
       return {active:false,covered:false};
     }
     const {height,introTravel,centeredY,deckTop,deckHeight,deckEntryY,openingTravel,revealStart,revealEnd,orbitEnd,headingStart,headingFade}=layout;
@@ -206,18 +219,13 @@
         footerY=top;
         footer.style.setProperty('--site-footer-scroll-y',`${top.toFixed(3)}px`);
         backdrop?.style.setProperty('--site-footer-reveal',clamp(1-top/layout.height,0,1).toFixed(4));
-        // Keep the reveal in view, then taper that compensation as the footer leaves.
-        const triggerTop=height*footerCardTrigger;
-        const cardExit=smooth(clamp((top-triggerTop)/(height-triggerTop),0,1));
-        const cardShift=entered-layout.footerHeight*(1-cardExit);
         const wordmarkProgress=smooth(clamp((entered-layout.footerWordmarkTop)/Math.max(1,layout.footerHeight-layout.footerWordmarkTop),0,1));
         const wordmarkBlur=layout.footerWordmarkBlur*(1-wordmarkProgress);
-        footer.style.setProperty('--site-footer-card-shift',`${cardShift.toFixed(3)}px`);
         footer.style.setProperty('--site-footer-wordmark-opacity',wordmarkProgress.toFixed(4));
         footer.style.setProperty('--site-footer-wordmark-filter',wordmarkProgress>0&&wordmarkBlur>=.01?`blur(${wordmarkBlur.toFixed(2)}px)`:'none');
       }
       if(footerCard)footerAnimating=updateFooterCard(top,now);
-      setFooterVisible(footerActive);
+      setFooterVisible(footerActive||footerAnimating);
     }
     const covered=!intro;
     root.style.setProperty('--services-scroll-y',`${y.toFixed(3)}px`);
