@@ -82,9 +82,10 @@ function send(f,type,properties={}){
     'The visible deck receives input without raising its paint layer');
   assert.match(serviceStyle,/\.hero\.is-services-deck-overlap[^{}]+\.works-gallery-canvas\s*\{\s*clip-path: inset/,
     'The canvas no longer captures pointer input in the transparent region below the works');
-  assert.match(footerStyle,/\.site-footer-is-shared \.site-footer__card\s*\{[^}]*translate:\s*-50% calc\(var\(--site-footer-card-anchor,[^)]*\) - var\(--site-footer-scroll-y,[^)]*\)\)[^}]*transform:\s*rotateX\(/s,
-    'The card cancels the footer scroll translation independently from its centered tilt');
-  assert.doesNotMatch(footerStyle,/--site-footer-card-shift|translateY\(calc\(40px/,'The card has no separate vertical reveal or scroll translation');
+  assert.match(footerStyle,/\.site-footer-is-shared \.site-footer__card\s*\{[^}]*translate:\s*-50% calc\(var\(--site-footer-card-anchor,[^)]*\) - var\(--site-footer-scroll-y,[^)]*\)\)/s,
+    'The card cancels the footer scroll translation independently from the entrance');
+  assert.match(footerStyle,/transform-origin:\s*50%\s+0%;\s*transform:\s*perspective\(600px\)\s*translateY\(calc\(40px \* var\(--site-footer-card-offset, 1\)\)\)\s*rotateX\(calc\(-20deg \* var\(--site-footer-card-offset, 1\)\)\)\s*scale\(calc\(1 - \.1 \* var\(--site-footer-card-offset, 1\)\)\)/s,
+    'The whole card starts lowered, tilted back from its top edge and slightly smaller');
   for(const [width,height,sectionHeight]of[[375,812,1230],[768,1024,1300],[1280,560,1172],[1440,800,1172],[1920,960,1390],[2560,1305,1460]]){
     const f=await pageWithServices(width,height,sectionHeight),{page,services,deck,deckTop,deckHeight,headingCenter}=f;
     const worksStart=Number(page.hero.dataset.worksStart),worksTravel=Number(f.journey.dataset.totalTravel);
@@ -241,6 +242,8 @@ function send(f,type,properties={}){
     const cardAnchor=()=>styleNumber(footer,'--site-footer-card-anchor');
     const cardOffset=()=>Number(footer.style.getPropertyValue('--site-footer-card-offset')||1);
     const cardOpacity=()=>Number(footer.style.getPropertyValue('--site-footer-card-opacity')||0);
+    const officeOffset=elapsed=>(1-Math.min(1,Math.max(0,elapsed/1300)))**5;
+    const officeOpacity=elapsed=>1-(1-Math.min(1,Math.max(0,elapsed/585)))**5;
     const cardY=()=>footerHeight*.7+cardAnchor();
     const cardRestY=height-footerHeight*.3;
     const wordmarkOpacity=()=>styleNumber(footer,'--site-footer-wordmark-opacity');
@@ -279,22 +282,30 @@ function send(f,type,properties={}){
     near(cardOpacity(),0,'The entry threshold starts the card at the first pose');
     near(cardY(),beforeTriggerY,'The card does not change screen anchor at the entrance cue');
     assert(page.raf.size>0,'The card keeps the shared clock awake while scroll stands still');
-    advance(page,240);
+    advance(page,110);
+    near(cardOffset(),1,'The entrance holds its starting pose for the 110 ms reference delay');
+    near(cardOpacity(),0,'The whole card remains hidden during the reference delay');
+    advance(page,130);
     const openingOpacity=cardOpacity();
-    assert(openingOpacity>0&&openingOpacity<1,'The opening plays forward with no further scroll');
-    roundedNear(cardOffset(),1-openingOpacity,'Tilt and opacity use the same reveal playhead');
-    near(cardY(),beforeTriggerY,'Tilt and opacity progress without changing the screen anchor');
+    roundedNear(openingOpacity,officeOpacity(130),'The entrance follows the 585 ms reference fade');
+    roundedNear(cardOffset(),officeOffset(130),'The card transform follows the 1300 ms reference ease');
+    near(cardY(),beforeTriggerY,'The reference motion progresses without changing the screen anchor');
     assert.equal(footer.style.getPropertyValue('--site-footer-card-filter'),'','The reveal never applies a foreground filter to the card');
     page.scroll(cardStart-4);page.frame(0);
     near(cardOpacity(),openingOpacity,'An interrupted opening reverses from the same pose');
     assert(card.inert,'The reversing card no longer receives interaction');
     advance(page,100);
     const interruptedOpacity=cardOpacity();
-    assert(interruptedOpacity>0&&interruptedOpacity<openingOpacity,'The same animation moves in reverse on upward scroll');
+    roundedNear(interruptedOpacity,officeOpacity(30),'The reference fade retraces the same playhead on upward scroll');
+    roundedNear(cardOffset(),officeOffset(30),'The transform retraces the same playhead on upward scroll');
     near(cardY(),beforeTriggerY,'Reversing keeps the screen anchor');
     page.scroll(cardStart+1);page.frame(0);
     near(cardOpacity(),interruptedOpacity,'Returning across the cue resumes the playhead without a jump');
-    advance(page,950);
+    advance(page,555);
+    near(cardOpacity(),1,'The card is opaque when the independent 585 ms fade completes');
+    roundedNear(cardOffset(),officeOffset(585),'The 1300 ms transform continues after the fade');
+    assert(page.raf.size>0,'The shared clock stays awake until the transform also settles');
+    advance(page,715);
     near(cardOffset(),0,'The card opens fully without further scrolling');
     near(cardOpacity(),1,'The card is fully opaque at the opening endpoint');
     assert(!card.inert,'The revealed card returns to normal interaction');
@@ -306,7 +317,7 @@ function send(f,type,properties={}){
     near(wordmarkOpacity(),.5,'The wordmark fades in as it comes into view');
     assert.match(wordmarkFilter(),/^blur\([\d.]+px\)$/,'The incoming wordmark is blurred');
     for(const distance of[finish,finish+125]){
-      page.scroll(distance);page.frame(0);advance(page,800);
+      page.scroll(distance);page.frame(0);advance(page,1450);
       near(footerY(footer)+footerHeight,height,'The final footer frame stays aligned through end-of-page overscroll');
       near(reveal(),1,'The final footer variant is fully shown');
       roundedNear(cardAnchor(),height-footerHeight,'The card settles into its anchored layout position');
@@ -322,23 +333,24 @@ function send(f,type,properties={}){
     page.scroll(footerStart+footerHeight*.8);page.frame(0);
     assert.deepEqual([wordmarkOpacity(),wordmarkFilter()],wordmarkPose,'Reverse scrolling restores the same wordmark pose');
     page.scroll(cardStart-4);page.frame(0);
-    advance(page,280);
-    assert(cardOpacity()>0&&cardOpacity()<1,'Leaving the footer plays the closing animation');
+    advance(page,750);
+    roundedNear(cardOpacity(),officeOpacity(550),'Leaving the footer reverses the fade after the transform begins');
+    roundedNear(cardOffset(),officeOffset(550),'Leaving the footer reverses the complete reference transform');
     page.scroll(footerStart-1);page.frame(0);
     near(cardY(),beforeTriggerY,'Fast upward scrolling does not drag the closing card with the footer');
     assert(footer.classList.contains('site-footer-is-visible'),'The anchored card remains visible until reverse playback finishes');
     assert(card.inert);assert(!services.inert);
-    advance(page,610);
+    advance(page,550);
     near(cardOpacity(),0,'Reverse playback settles at the hidden endpoint');
     near(cardOffset(),1,'Reverse playback restores the starting tilt and scale');
     assert(!footer.classList.contains('site-footer-is-visible'));assert(footer.inert);
     page.scroll(cardStart+1);page.frame(0);
     near(cardOpacity(),0,'Returning after closing starts a fresh entrance');
     assert(page.raf.size>0);
-    advance(page,850);
+    advance(page,1450);
     near(cardOpacity(),1,'The replay reaches the complete pose');
     assert.equal(page.raf.size,0);
-    page.scroll(footerStart-1);page.frame(0);advance(page,850);
+    page.scroll(footerStart-1);page.frame(0);advance(page,1450);
     near(reveal(),0,'Reverse scroll restores the previous dark art');
     assert.equal(f.reads,reads,'Scrolling across the footer seam never reads layout geometry');
 

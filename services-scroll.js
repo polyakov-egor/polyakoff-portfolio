@@ -22,10 +22,14 @@
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
   const smooth=value=>value*value*(3-2*value);
-  const footerCardDuration=780;
+  // Match the Winline Offices stage entrance, including its separate fade.
+  const footerCardDelay=110;
+  const footerCardMoveDuration=1300;
+  const footerCardFadeDuration=585;
+  const footerCardDuration=footerCardDelay+footerCardMoveDuration;
   const footerCardReveal=.8;
   let layout=null,enhanced=false,visibility=null,deckVisibility=null,footerVisibility=null,footerY=null;
-  let footerCardTime=null,footerCardPhase=0,footerCardTarget=0;
+  let footerCardTime=null,footerCardPlayhead=0,footerCardTarget=0;
 
   if(footerWordmarkImage){
     window.ChapterAssets?.register('services',()=>{
@@ -66,14 +70,18 @@
       footerCard.inert=!target;
     }
     const elapsed=footerCardTime===null?0:Math.max(0,now-footerCardTime);
-    const phase=clamp(footerCardPhase+(target?1:-1)*elapsed/footerCardDuration,0,1);
-    if(phase!==footerCardPhase){
-      const pose=smooth(phase);
-      footer.style.setProperty('--site-footer-card-offset',(1-pose).toFixed(4));
-      footer.style.setProperty('--site-footer-card-opacity',pose.toFixed(4));
-      footerCardPhase=phase;
+    let playhead=clamp(footerCardPlayhead+(target?elapsed:-elapsed),0,footerCardDuration);
+    // The delay has no visible pose to play after the card has closed.
+    if(!target&&playhead<=footerCardDelay)playhead=0;
+    const motionTime=Math.max(0,playhead-footerCardDelay);
+    if(motionTime!==Math.max(0,footerCardPlayhead-footerCardDelay)){
+      const movement=clamp(motionTime/footerCardMoveDuration,0,1);
+      const fade=clamp(motionTime/footerCardFadeDuration,0,1);
+      footer.style.setProperty('--site-footer-card-offset',((1-movement)**5).toFixed(4));
+      footer.style.setProperty('--site-footer-card-opacity',(1-(1-fade)**5).toFixed(4));
     }
-    const animating=phase!==target;
+    footerCardPlayhead=playhead;
+    const animating=playhead!==target*footerCardDuration;
     footerCardTime=animating?now:null;
     return animating;
   }
@@ -114,7 +122,7 @@
       setFooterVisible(true);
       if(footerCard)footerCard.inert=false;
       footerCardTime=null;
-      footerCardPhase=0;
+      footerCardPlayhead=0;
       footerCardTarget=0;
     }
   }

@@ -131,8 +131,11 @@
 
 .site-footer-is-shared .site-footer__card {
   translate: -50% calc(var(--site-footer-card-anchor, 0px) - var(--site-footer-scroll-y, 100svh));
-  transform: rotateX(calc(-14deg * var(--site-footer-card-offset, 1)))
-    scale(calc(1 - .055 * var(--site-footer-card-offset, 1)));
+  transform-origin: 50% 0%;
+  transform: perspective(600px)
+    translateY(calc(40px * var(--site-footer-card-offset, 1)))
+    rotateX(calc(-20deg * var(--site-footer-card-offset, 1)))
+    scale(calc(1 - .1 * var(--site-footer-card-offset, 1)));
   opacity: var(--site-footer-card-opacity, 0);
 }
 
