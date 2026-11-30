@@ -7,7 +7,7 @@
   const profiles = {
     hero: { scale: .18, direction: 1, padX: 0, padY: 0 },
     about: { scale: .18, direction: -1, padX: .10, padY: .14 },
-    card: { scale: .16, direction: 0, padX: 0, padY: 0 },
+    card: { scale: .30, direction: 0, padX: 0, padY: 0, horizontalStrength: .75 },
   };
   const states = new Map();
   const cardStates = new WeakMap();
@@ -33,6 +33,7 @@
     const pixels = context.createImageData(mapSize, mapSize);
     const width = 1 + 2 * profile.padX;
     const height = 1 + 2 * profile.padY;
+    const horizontalStrength = profile.horizontalStrength ?? 1;
     for (let row = 0; row < mapSize; row++) {
       const v = row / (mapSize - 1) * height - profile.padY;
       const y = clamp(2 * v - 1, -1, 1);
@@ -45,7 +46,7 @@
           : 1;
         // Compress the edges around a forward-facing center, like the Works mesh.
         const edge = 1 - Math.cos(x * Math.PI / 2);
-        const red = -90 * x * (1 - edge) - profile.direction * 21 * y * y;
+        const red = -90 * horizontalStrength * x * (1 - edge) - profile.direction * 21 * y * y;
         const green = 118 * y * edge;
         const index = 4 * (row * mapSize + column);
         pixels.data[index] = Math.round(127.5 + red * padding);

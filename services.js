@@ -179,7 +179,7 @@ function createServicesTilt({ root, deck, cards, wake, signal }) {
     const scale = 1 + .05 * s.lift - .02 * s.press;
     item.hover.style.transform = `rotateX(${s.rx.toFixed(3)}deg) rotateY(${s.ry.toFixed(3)}deg) scale(${scale.toFixed(4)})`;
     item.rotor.style.transform = `rotateY(${s.flip.toFixed(3)}deg)`;
-    const flipBend = context.reducedMotion ? 0 : .54 * Math.abs(Math.sin(s.flip * RAD));
+    const flipBend = context.reducedMotion ? 0 : .52 * Math.abs(Math.sin(s.flip * RAD));
     if (item.bend.flip !== flipBend) {
       item.bend.flip = flipBend;
       paintCardBend(item);
@@ -487,8 +487,9 @@ function mountServices(root) {
       const pose = orbitPose(geometry, cardIndex, orbit.value);
       card.element.style.transform = `translate3d(calc(-50% + ${pose.x.toFixed(4)}px),0,${pose.z.toFixed(4)}px) rotateY(${pose.yaw.toFixed(4)}deg)`;
       card.element.dataset.orbitAngle = pose.angle.toFixed(3);
-      // The card bends toward the cylindrical arc as it turns from the center.
-      card.bend.orbit = bendCards ? 1 - Math.max(0, pose.facing) ** 2 : 0;
+      // Keep the cylindrical arc visible at center and deepen it toward the sides.
+      const faceOn = Math.max(0, pose.facing);
+      card.bend.orbit = bendCards ? 1 - .66 * faceOn ** 2 : 0;
       paintCardBend(card);
       // The off-center planes turn away from the perspective camera before their yaw reaches 90°.
       const viewFacing = pose.facing - pose.x * pose.sin / (geometry.perspective - pose.z);
