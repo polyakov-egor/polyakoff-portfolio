@@ -60,12 +60,18 @@
     pointer.vx = pointer.vy = 0;
   }
 
+  function syncBasePortrait() {
+    const opacity = settings.showImage ? settings.imageOpacity : 0;
+    hero.style.setProperty('--hero-three-image-opacity', opacity);
+    window.HeroDepthEffect?.setParticleBaseHidden?.(Boolean(current) && opacity === 0);
+  }
+
   function dropPortrait() {
     if (!current) return;
     const previous = current;
     current = null;
     hero.classList.remove('has-three-particle-portrait');
-    window.HeroDepthEffect?.setParticlePortraitVisible(false);
+    syncBasePortrait();
     previous.canvas.remove();
     previous.renderer.dispose();
   }
@@ -165,7 +171,7 @@
       failure = null;
       frames++;
       hero.classList.add('has-three-particle-portrait');
-      window.HeroDepthEffect?.setParticlePortraitVisible(true);
+      syncBasePortrait();
       sync();
     } catch (error) {
       if (current?.canvas !== canvas) renderer?.dispose();
@@ -232,7 +238,7 @@
       if (typeof patch?.[name] === 'boolean') settings[name] = patch[name];
     }
     if (!settings.cursorInteraction) clearPointer();
-    hero.style.setProperty('--hero-three-image-opacity', settings.showImage ? settings.imageOpacity : 0);
+    syncBasePortrait();
     window.dispatchEvent(new CustomEvent('hero-three-particles:settings', { detail: getSettings() }));
     sync();
     if (settings.paused && current && canPresent() &&

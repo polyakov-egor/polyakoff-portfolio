@@ -3,10 +3,7 @@
   pointer-events: none;
 }
 
-.hero.has-three-particle-portrait .scene-layer--portrait {
+.hero.has-three-particle-portrait:not(.has-depth-effect) .scene-layer--portrait,
+.hero.has-three-particle-portrait.has-depth-effect .scene-layer--depth {
   opacity: var(--hero-three-image-opacity, 1);
-}
-
-.hero.has-three-particle-portrait .scene-layer--depth {
-  opacity: 0;
 }
